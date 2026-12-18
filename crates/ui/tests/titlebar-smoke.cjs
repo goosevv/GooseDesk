@@ -73,7 +73,7 @@ async function audit(page, selectors, note){
     const portable=await browser.newPage();
     portable.on("request",req=>{if(req.url().includes("/api/window/"))requests++;});
     await portable.goto(url);
-    await portable.getByRole("heading",{name:/GooseTV/}).waitFor();
+    await portable.getByRole("heading",{name:/Запуск сайта/}).waitFor();
     assert.equal(await portable.locator(".appbar").getAttribute("data-window-mode"),"web");
     assert.equal(await portable.locator(".window-controls").count(),0);
     assert.equal(requests,0);
@@ -135,7 +135,7 @@ async function audit(page, selectors, note){
       assert.equal(await page.locator(".desk").getAttribute("data-theme"),theme);
       const slate=(await page.locator(".map-grid").evaluate(el=>getComputedStyle(el).backgroundColor)).match(/\d+/g).map(Number);
       if(theme==="dark")assert.ok(Math.max(...slate)-Math.min(...slate)<=7);
-      await page.locator(".node").filter({hasText:"Samsung"}).click();
+      await page.locator(".node").filter({hasText:"Собрать лендинг"}).click();
       const inspector=await page.locator(".inspector").boundingBox();
       assert.ok(inspector.y+inspector.height<=865,"inspector must fit within the 1366×864 workspace: "+JSON.stringify(inspector));
       if(screenshots)await page.screenshot({path:join(screenshots,"atlas-v040-"+theme+".png"),animations:"disabled"});
@@ -145,11 +145,11 @@ async function audit(page, selectors, note){
         ".project-heading .icon-button",".actions button",".tree-controls select",".tree-controls .icon-button",
         ".view-tabs button",".zoom button",
       ],theme+" primary view");
-      await page.locator(".node").filter({hasText:"Samsung"}).click();
+      await page.locator(".node").filter({hasText:"Собрать лендинг"}).click();
       controls+=await audit(page,[".inspector .secondary"],theme+" selected inspector");
       await page.getByRole("button",{name:"Для ИИ",exact:true}).click();
       await page.getByRole("button",{name:"Markdown",exact:true}).click();
-      await page.waitForFunction(()=>document.querySelector(".exported")?.textContent.includes("Samsung"));
+      await page.waitForFunction(()=>document.querySelector(".exported")?.textContent.includes("Собрать лендинг"));
       controls+=await audit(page,[".ai-heading button",".ai-tabs button",".scope-field select",".ai-buttons button"],theme+" AI controls");
       await page.locator(".ai-heading button").click();
       await page.getByRole("button",{name:"Новая ветка",exact:true}).click();
@@ -172,9 +172,11 @@ async function audit(page, selectors, note){
     let rightClip=await controlsGroup.boundingBox();
     assert.ok(rightClip.x+rightClip.width<=721,"window buttons can't spill at minimum window width");
     const inspectorSmall=await page.locator(".inspector").boundingBox();
-    const editSmall=await page.locator(".inspector .secondary").boundingBox();
+    const editSmall=await page.getByRole("button",{name:"Редактировать",exact:true}).boundingBox();
+    const childSmall=await page.getByRole("button",{name:"Добавить подзадачу",exact:true}).boundingBox();
     assert.ok(inspectorSmall.y+inspectorSmall.height<=501,"inspector must fit within 720×500: "+JSON.stringify(inspectorSmall));
     assert.ok(editSmall.y+editSmall.height<=501,"Edit must fit within 720×500: "+JSON.stringify(editSmall));
+    assert.ok(childSmall.y+childSmall.height<=501,"Quick add must fit within 720×500: "+JSON.stringify(childSmall));
     if(screenshots)await page.screenshot({path:join(screenshots,"atlas-v040-compact-window.png"),animations:"disabled"});
     assert.deepEqual(errors,[]);
     console.log("Portable mode, protected native caption action simulation, double click, close draft guard, 720px fit.");

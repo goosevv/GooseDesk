@@ -542,6 +542,8 @@ mod tests {
     fn renames_only_the_original_demo_title_once_and_keeps_history_consistent() {
         let mut store = Store::in_memory(true).unwrap();
         let mut old = store.workspace().unwrap();
+        old.projects[0].id = DEMO_PROJECT.into();
+        old.projects[0].trees[0].id = DEMO_TREE.into();
         old.projects[0].trees[0].title = OLD_DEMO_NAME.into();
         old.projects[0].trees.push(Tree {
             id: "hand-named-tree".into(),
@@ -626,17 +628,21 @@ mod tests {
     #[test]
     fn baseline_is_not_changed_on_edit() {
         let mut store = Store::in_memory(true).unwrap();
-        store.set_baseline("demo-goosetv", "demo-roadmap").unwrap();
+        store
+            .set_baseline("demo-launch", "demo-launch-plan")
+            .unwrap();
         let mut ws = store.workspace().unwrap();
         ws.projects[0].trees[0].title = "Roadmap".into();
         store.replace(ws).unwrap();
-        let (now, baseline) = store.export_data("demo-goosetv", "demo-roadmap").unwrap();
+        let (now, baseline) = store
+            .export_data("demo-launch", "demo-launch-plan")
+            .unwrap();
         assert_eq!(now.projects[0].trees[0].title, "Roadmap");
-        assert_eq!(baseline.unwrap().title, "Основное дерево");
+        assert_eq!(baseline.unwrap().title, "План запуска");
     }
 
     #[test]
-    fn reopening_keeps_workspace_even_if_seed_option_changes() {
+    fn demo_seeding_is_first_open_only_and_preserves_legacy_history() {
         let path = std::env::temp_dir().join(format!(
             "goosedesk-{}-{}.db",
             std::process::id(),
@@ -645,12 +651,47 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let mut store = Store::open(&path, false).unwrap();
-        store.replace(Workspace::demo()).unwrap();
+        let store = Store::open(&path, false).unwrap();
+        assert_eq!(store.workspace().unwrap(), Workspace::default());
         drop(store);
-        let ws = Store::open(&path, false).unwrap().workspace().unwrap();
-        assert_eq!(ws.revision, 1);
-        assert_eq!(ws.projects[0].id, "demo-goosetv");
+        let mut store = Store::open(&path, true).unwrap();
+        assert_eq!(store.workspace().unwrap(), Workspace::default());
+
+        let mut old = Workspace::demo();
+        old.projects.truncate(1);
+        old.projects[0].id = DEMO_PROJECT.into();
+        old.projects[0].title = "Раніше збережений проєкт".into();
+        old.projects[0].trees[0].id = DEMO_TREE.into();
+        old.projects[0].trees[0].title = NEW_DEMO_NAME.into();
+        let baseline = store.replace(old).unwrap();
+        store.set_baseline(DEMO_PROJECT, DEMO_TREE).unwrap();
+        let expected = store
+            .mutate_with_checkpoint(1, DEMO_PROJECT, DEMO_TREE, None, |mut ws| {
+                ws.projects[0].trees[0].nodes[0].notes = "Моя збережена нотатка".into();
+                Ok(ws)
+            })
+            .unwrap();
+        let checkpoint_id = store.checkpoints(DEMO_PROJECT, DEMO_TREE).unwrap()[0]
+            .id
+            .clone();
+        drop(store);
+
+        let mut reopened = Store::open(&path, true).unwrap();
+        assert_eq!(reopened.workspace().unwrap(), expected);
+        assert_eq!(
+            reopened.export_data(DEMO_PROJECT, DEMO_TREE).unwrap().1,
+            Some(baseline.projects[0].trees[0].clone())
+        );
+        assert_eq!(
+            reopened
+                .preview_checkpoint(&checkpoint_id, 2)
+                .unwrap()
+                .1
+                .projects,
+            baseline.projects
+        );
+        assert_eq!(reopened.undo(2).unwrap().projects, baseline.projects);
+        drop(reopened);
         std::fs::remove_file(path).unwrap();
     }
     #[test]
@@ -660,17 +701,19 @@ mod tests {
             store
                 .mutate_with_checkpoint(
                     revision,
-                    "demo-goosetv",
-                    "demo-roadmap",
-                    Some("demo-tv"),
+                    "demo-launch",
+                    "demo-launch-plan",
+                    Some("demo-landing"),
                     |mut ws| {
-                        ws.projects[0].trees[0].nodes[1].title = format!("Samsung {revision}");
+                        ws.projects[0].trees[0].nodes[1].title = format!("Лендинг {revision}");
                         Ok(ws)
                     },
                 )
                 .unwrap();
         }
-        let history = store.checkpoints("demo-goosetv", "demo-roadmap").unwrap();
+        let history = store
+            .checkpoints("demo-launch", "demo-launch-plan")
+            .unwrap();
         assert_eq!(history.len(), CHECKPOINTS_PER_TREE);
         assert_eq!(history[0].revision, 11);
         assert_eq!(history.last().unwrap().revision, 2);
@@ -678,9 +721,9 @@ mod tests {
 
         let mut change = store.workspace().unwrap();
         let tree = &mut change.projects[0].trees[0];
-        tree.nodes.retain(|n| n.id != "demo-root");
+        tree.nodes.retain(|n| n.id != "demo-launch-root");
         for node in &mut tree.nodes {
-            if node.parent_id.as_deref() == Some("demo-root") {
+            if node.parent_id.as_deref() == Some("demo-launch-root") {
                 node.parent_id = None;
             }
         }

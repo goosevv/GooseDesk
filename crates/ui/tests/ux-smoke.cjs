@@ -30,7 +30,7 @@ const startup=new Promise((resolve,reject)=>{
     const errors=[];
     page.on("pageerror",e=>errors.push(String(e)));
     await page.goto(url);
-    await page.getByRole("heading",{name:/GooseTV/}).waitFor();
+    await page.getByRole("heading",{name:/Запуск сайта/}).waitFor();
     assert.ok((await page.locator(".appbar").boundingBox()).height<=50);
     assert.ok((await page.locator(".inspector").boundingBox()).height<=100);
     if(screenshot)await page.screenshot({path:join(screenshot,"atlas-polished-light.png"),animations:"disabled"});
@@ -49,7 +49,7 @@ const startup=new Promise((resolve,reject)=>{
     assert.equal(await page.getByRole("menu").count(),0);
     await page.getByRole("button",{name:"Язык",exact:true}).click();
     if(screenshot)await page.screenshot({path:join(screenshot,"atlas-polished-languages.png"),animations:"disabled"});
-    await page.getByRole("heading",{name:/GooseTV/}).click();
+    await page.getByRole("heading",{name:/Запуск сайта/}).click();
     assert.equal(await page.getByRole("menu").count(),0);
     await page.getByRole("button",{name:"Новая ветка",exact:true}).click();
     await page.getByRole("textbox",{name:"Название",exact:true}).fill("UX test");
@@ -62,7 +62,7 @@ const startup=new Promise((resolve,reject)=>{
     await page.waitForFunction(()=>!document.querySelector(".appbar-status").textContent.trim());
     const small=await browser.newPage({viewport:{width:390,height:780}});
     await small.goto(url);
-    await small.getByRole("heading",{name:/GooseTV/}).waitFor();
+    await small.getByRole("heading",{name:/Запуск сайта/}).waitFor();
     assert.ok((await small.locator(".body").boundingBox()).width>=380);
     assert.ok((await small.locator(".map-grid").boundingBox()).width>=380);
     assert.ok((await small.locator(".project-head").boundingBox()).height<180);
@@ -71,7 +71,7 @@ const startup=new Promise((resolve,reject)=>{
     await page.getByRole("button",{name:"Check for updates",exact:false}).click();
     const releases=page.getByRole("link",{name:"Open releases",exact:true});
     await releases.waitFor();
-    assert.equal(await releases.getAttribute("href"),"https://github.com/goosevv/GooseDesk-downloads/releases/latest");
+    assert.equal(await releases.getAttribute("href"),"https://github.com/goosevv/GooseDesk/releases/latest");
     await page.getByRole("button",{name:"Close",exact:true}).click();
 
     let checks=0,installs=0;

@@ -265,76 +265,96 @@ impl Workspace {
             .ok_or(ModelError::ScopeNotFound)
     }
 
+    /// Starter content from the release demo, for newly created workspaces only.
     pub fn demo() -> Self {
+        fn node(
+            id: &str,
+            parent_id: Option<&str>,
+            title: &str,
+            kind: Kind,
+            status: Status,
+            notes: &str,
+            next_step: &str,
+        ) -> Node {
+            Node {
+                id: id.into(),
+                parent_id: parent_id.map(str::to_owned),
+                title: title.into(),
+                kind,
+                status,
+                notes: notes.into(),
+                next_step: next_step.into(),
+                comments: Vec::new(),
+            }
+        }
+
         Self {
             revision: 0,
-            projects: vec![Project {
-                id: "demo-goosetv".into(),
-                title: "GooseTV · демо".into(),
-                trees: vec![Tree {
-                    id: "demo-roadmap".into(),
-                    title: "Основное дерево".into(),
-                    nodes: [
-                        (
-                            "demo-root",
+            projects: vec![
+                Project {
+                    id: "demo-launch".into(),
+                    title: "Запуск сайта".into(),
+                    trees: vec![Tree {
+                        id: "demo-launch-plan".into(),
+                        title: "План запуска".into(),
+                        nodes: vec![
+                            node(
+                                "demo-launch-root",
+                                None,
+                                "Запуск сайта",
+                                Kind::Milestone,
+                                Status::Todo,
+                                "",
+                                "",
+                            ),
+                            node(
+                                "demo-landing",
+                                Some("demo-launch-root"),
+                                "Собрать лендинг",
+                                Kind::Task,
+                                Status::Doing,
+                                "Черновик первого экрана",
+                                "Проверить форму",
+                            ),
+                            node(
+                                "demo-copy",
+                                Some("demo-launch-root"),
+                                "Подготовить тексты",
+                                Kind::Task,
+                                Status::Done,
+                                "",
+                                "",
+                            ),
+                            node(
+                                "demo-photos",
+                                Some("demo-launch-root"),
+                                "Подобрать изображения",
+                                Kind::Task,
+                                Status::Todo,
+                                "",
+                                "",
+                            ),
+                        ],
+                    }],
+                },
+                Project {
+                    id: "demo-book-club".into(),
+                    title: "Клуб читателей".into(),
+                    trees: vec![Tree {
+                        id: "demo-book-meeting".into(),
+                        title: "Ближайшая встреча".into(),
+                        nodes: vec![node(
+                            "demo-book",
                             None,
-                            "GooseTV",
-                            Kind::Idea,
-                            Status::Doing,
-                            "Пример. Добавь свой проект в левой панели.",
-                            "",
-                        ),
-                        (
-                            "demo-tv",
-                            Some("demo-root"),
-                            "Samsung",
-                            Kind::Milestone,
-                            Status::Doing,
-                            "Воспроизведение на телевизоре.",
-                            "Подготовить сборку для проверки",
-                        ),
-                        (
-                            "demo-mobile",
-                            Some("demo-root"),
-                            "Android TV",
-                            Kind::Milestone,
-                            Status::Todo,
-                            "",
-                            "Проверить навигацию с пульта",
-                        ),
-                        (
-                            "demo-web",
-                            Some("demo-root"),
-                            "Web",
-                            Kind::Milestone,
-                            Status::Todo,
-                            "",
-                            "",
-                        ),
-                        (
-                            "demo-resume",
-                            Some("demo-tv"),
-                            "Продолжение просмотра",
+                            "Выбрать книгу",
                             Kind::Task,
-                            Status::Todo,
+                            Status::Doing,
                             "",
-                            "Проверить возвращение после Home",
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(id, parent, title, kind, status, notes, next)| Node {
-                        id: id.into(),
-                        parent_id: parent.map(str::to_owned),
-                        title: title.into(),
-                        kind,
-                        status,
-                        notes: notes.into(),
-                        next_step: next.into(),
-                        comments: Vec::new(),
-                    })
-                    .collect(),
-                }],
-            }],
+                            "Собрать три предложения",
+                        )],
+                    }],
+                },
+            ],
         }
     }
 }
@@ -345,7 +365,26 @@ mod tests {
 
     #[test]
     fn demo_is_valid() {
-        Workspace::demo().validate().unwrap();
+        let workspace = Workspace::demo();
+        workspace.validate().unwrap();
+        assert_eq!(workspace.revision, 0);
+        let [launch, club] = workspace.projects.as_slice() else {
+            panic!("Expected two starter projects")
+        };
+        assert_eq!(
+            (&*launch.title, &*launch.trees[0].title),
+            ("Запуск сайта", "План запуска")
+        );
+        assert_eq!(
+            (&*club.title, &*club.trees[0].title),
+            ("Клуб читателей", "Ближайшая встреча")
+        );
+        let nodes = &launch.trees[0].nodes;
+        assert_eq!(nodes.len(), 4);
+        assert_eq!(nodes[1].next_step, "Проверить форму");
+        assert_eq!(nodes[1].status, Status::Doing);
+        assert_eq!(nodes[2].status, Status::Done);
+        assert_eq!(club.trees[0].nodes[0].next_step, "Собрать три предложения");
     }
     #[test]
     fn comments_are_compatible_with_old_database_records_and_validated() {
@@ -377,7 +416,7 @@ mod tests {
     fn cycles_and_external_parents_are_rejected() {
         let mut ws = Workspace::demo();
         let root = &mut ws.projects[0].trees[0].nodes[0];
-        root.parent_id = Some("demo-resume".into());
+        root.parent_id = Some("demo-landing".into());
         assert!(ws.validate().is_err());
         ws.projects[0].trees[0].nodes[0].parent_id = Some("other".into());
         assert!(ws.validate().is_err());

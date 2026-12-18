@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sign one Windows installer manifest for the separate public downloads channel.
+# Sign one Windows installer manifest for a GooseDesk public release.
 set -euo pipefail
 version="${1:?Usage: scripts/sign-update.sh VERSION WINDOWS_SETUP ED25519_PRIVATE_KEY}"
 setup="${2:?A built Windows setup file is required}"

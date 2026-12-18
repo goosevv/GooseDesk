@@ -690,21 +690,21 @@ mod tests {
     }
 
     fn patch(operations: &str) -> Patch {
-        serde_json::from_str(&format!(r#"{{"project_id":"demo-goosetv","tree_id":"demo-roadmap","base_revision":0,"operations":{operations}}}"#)).unwrap()
+        serde_json::from_str(&format!(r#"{{"project_id":"demo-launch","tree_id":"demo-launch-plan","base_revision":0,"operations":{operations}}}"#)).unwrap()
     }
 
     #[test]
     fn preview_changes_workspace_and_stabilizes_new_id() {
         let patch = patch(
-            r#"[{"op":"add","parent_id":"demo-tv","title":"Перевірка"},{"op":"update","id":"demo-resume","status":"done"}]"#,
+            r#"[{"op":"add","parent_id":"demo-landing","title":"Перевірка"},{"op":"update","id":"demo-landing","status":"done"}]"#,
         );
         let ws = Workspace::demo();
         let first = preview(ws.clone(), &patch).unwrap();
         let second = preview(ws.clone(), &patch).unwrap();
         assert_eq!(first.workspace, second.workspace);
         assert_eq!(first.affected_node_ids.len(), 2);
-        assert_eq!(ws.projects[0].trees[0].nodes.len(), 5);
-        assert_eq!(first.workspace.projects[0].trees[0].nodes.len(), 6);
+        assert_eq!(ws.projects[0].trees[0].nodes.len(), 4);
+        assert_eq!(first.workspace.projects[0].trees[0].nodes.len(), 5);
     }
 
     #[test]
@@ -713,7 +713,7 @@ mod tests {
         assert!(
             preview(
                 ws,
-                &patch(r#"[{"op":"move","id":"demo-root","parent_id":"demo-resume"}]"#)
+                &patch(r#"[{"op":"move","id":"demo-launch-root","parent_id":"demo-landing"}]"#)
             )
             .is_err()
         );
@@ -732,10 +732,10 @@ mod tests {
     #[test]
     fn markdown_preserves_structure_and_prompt_schema() {
         let ws = Workspace::demo();
-        let md = markdown(&ws, "demo-goosetv", "demo-roadmap").unwrap();
-        assert!(md.contains("    - Продолжение просмотра `demo-resume`"));
-        let prompt = prompt(&ws, "demo-goosetv", "demo-roadmap").unwrap();
+        let md = markdown(&ws, "demo-launch", "demo-launch-plan").unwrap();
+        assert!(md.contains("  - Собрать лендинг `demo-landing`"));
+        let prompt = prompt(&ws, "demo-launch", "demo-launch-plan").unwrap();
         assert!(prompt.contains("\"base_revision\":0"));
-        assert!(prompt.contains("demo-resume"));
+        assert!(prompt.contains("demo-landing"));
     }
 }

@@ -1,4 +1,4 @@
-//! Signed update metadata for the separate public release repository.
+//! Signed update metadata for the public source repository releases.
 use ed25519_dalek::{Signature, VerifyingKey};
 use semver::Version;
 use serde::Deserialize;
@@ -7,8 +7,8 @@ use std::io::{Read, Write};
 use thiserror::Error;
 use url::Url;
 
-pub const API: &str = "https://api.github.com/repos/goosevv/GooseDesk-downloads/releases/latest";
-const REPO: &str = "https://github.com/goosevv/GooseDesk-downloads/releases/download";
+pub const API: &str = "https://api.github.com/repos/goosevv/GooseDesk/releases/latest";
+const REPO: &str = "https://github.com/goosevv/GooseDesk/releases/download";
 const PUBLIC_KEY: &str = "4af4fdc4d67f9746931f3950495d3dda947d33d384ccce357828dcf2b8347eca";
 const MANIFEST: &str = "update.json";
 const SIGNATURE: &str = "update.sig";
@@ -382,6 +382,22 @@ mod tests {
             .is_err()
         );
         assert!(verify_offer(&release, &Version::new(1, 2, 2), &bytes, &sig, &[0; 32]).is_err());
+        // Existing 0.3–0.5.0 installations trust the old repository. This bridge
+        // must only offer updates resolving to the new channel in its own runtime.
+        release.assets[0].browser_download_url = format!(
+            "https://github.com/goosevv/GooseDesk-downloads/releases/download/{}/{}",
+            release.tag_name, release.assets[0].name
+        );
+        assert!(
+            verify_offer(
+                &release,
+                &Version::new(1, 2, 2),
+                &bytes,
+                &sig,
+                pubkey.as_bytes()
+            )
+            .is_err()
+        );
         release.assets[0].browser_download_url = "https://github.com/another/release.exe".into();
         assert!(
             verify_offer(

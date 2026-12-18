@@ -18,4 +18,11 @@ For the native Windows release, build the Tauri binary from `apps/desktop/`, the
 
 If the executable uses the GNU target, pass the matching x64 `WebView2Loader.dll` as a fourth argument after `crates/ui/dist`. The MSVC target links the loader statically. The runtime itself is not distributed in either bundle. `package-portable.sh` is retained for assembling the legacy browser/console build only.
 
-See the [installer recipe](installer/README.md) for NSIS requirements and the Windows install/update/uninstall checklist. The separate public downloads channel carries the Windows installer and its signed update metadata only. Keep the source repository, any portable ZIP, local databases, and the signing key private.
+See the [installer recipe](installer/README.md) for NSIS requirements and the Windows install/update/uninstall checklist. The [main public repository](https://github.com/goosevv/GooseDesk) contains the source and publishes new Windows setup files with their signed update metadata. Do not put personal data or the signing key in either repository.
+
+### Updating existing installations
+
+1. The 0.3.0–0.5.0 desktop clients check the [legacy downloads repository](https://github.com/goosevv/GooseDesk-downloads/releases/latest) and validate exact asset URLs there. Do not rename it or replace the release with a link.
+2. Build 0.5.1 from the matching source version. Upload the exact same setup, raw `update.json`, and detached raw `update.sig` to the primary and legacy `v0.5.1` releases. Publish and anonymously verify the completed primary release before exposing the completed legacy release as Latest.
+3. Verify an old client sees the signed 0.5.1 offer, downloads only on confirmation, and retains its SQLite data after installation. The 0.5.1 client should report the current version using the primary feed. Use controlled metadata in tests to verify future offers and that mismatched tag, URL, hash or key are rejected.
+4. Leave the legacy 0.5.1 release public and Latest for old installations. Publish later releases in the primary repository only.

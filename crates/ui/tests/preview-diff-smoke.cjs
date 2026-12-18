@@ -33,8 +33,10 @@ function listen() {
     const page = await browser.newPage({viewport:{width:1440,height:930}});
     page.setDefaultTimeout(8000);
     const api = async () => (await page.request.get(url+"/api/workspace")).json();
+    const {withNestedLanding}=require("./demo-fixture.cjs");
+    await withNestedLanding(page.request,url);
     const snapshot = await api();
-    const find = ws => ws.projects[0].trees[0].nodes.find(n=>n.id==="demo-resume");
+    const find = ws => ws.projects[0].trees[0].nodes.find(n=>n.id==="qa-landing-mobile");
     find(snapshot).notes = "Заметка до правки";
     find(snapshot).comments = [{id:"local-private",text:"LOCAL_COMMENT_NEVER_IN_DIFF"}];
     const seeded = await page.request.put(url+"/api/workspace",{data:snapshot});
@@ -42,20 +44,20 @@ function listen() {
     const initial = await seeded.json();
 
     await page.goto(url);
-    await page.locator("#canvas-node-demo-tv").click();
+    await page.locator("#canvas-node-demo-landing").click();
     await page.getByRole("button",{name:"Для ИИ",exact:true}).click();
     const scope=page.getByRole("combobox",{name:"Область экспорта и правок",exact:true});
     await scope.selectOption("branch");
     await page.getByRole("button",{name:"Вставить правки",exact:true}).click();
-    const patch = {base_revision:initial.revision,project_id:"demo-goosetv",tree_id:"demo-roadmap",operations:[
-      {op:"update",id:"demo-resume",notes:"Строка <img src=no-request>\nЕщё строка",next_step:""},
-      {op:"add",parent_id:"demo-tv",title:"Новая карточка",next_step:"Новый шаг"}
+    const patch = {base_revision:initial.revision,project_id:"demo-launch",tree_id:"demo-launch-plan",operations:[
+      {op:"update",id:"qa-landing-mobile",notes:"Строка <img src=no-request>\nЕщё строка",next_step:""},
+      {op:"add",parent_id:"demo-landing",title:"Новая карточка",next_step:"Новый шаг"}
     ]};
     await page.getByLabel("Вставьте JSON, который вернул ИИ").fill(JSON.stringify(patch));
     await page.getByRole("button",{name:"Предпросмотр",exact:true}).click();
 
     const panel = page.getByRole("region",{name:"Изменения по карточкам"});
-    const oldCard = panel.locator(".preview-card").filter({hasText:"Продолжение просмотра"});
+    const oldCard = panel.locator(".preview-card").filter({hasText:"Проверить мобильную версию"});
     const newCard = panel.locator(".preview-card").filter({hasText:"Новая карточка"});
     await oldCard.getByText("Заметка до правки",{exact:true}).waitFor();
     assert.ok((await oldCard.textContent()).includes("Строка <img src=no-request>\nЕщё строка"));
@@ -65,11 +67,11 @@ function listen() {
     assert.equal(await panel.getByText("LOCAL_COMMENT_NEVER_IN_DIFF").count(),0);
     assert.equal((await api()).revision,initial.revision);
 
-    const jump = oldCard.getByRole("button",{name:"К карточке: Продолжение просмотра"});
+    const jump = oldCard.getByRole("button",{name:"К карточке: Проверить мобильную версию"});
     await jump.focus();
     await page.keyboard.press("Enter");
-    await page.locator("#canvas-node-demo-resume.selected").waitFor();
-    await page.waitForFunction(()=>document.activeElement?.id==="canvas-node-demo-resume");
+    await page.locator("#canvas-node-qa-landing-mobile.selected").waitFor();
+    await page.waitForFunction(()=>document.activeElement?.id==="canvas-node-qa-landing-mobile");
     await page.getByRole("button",{name:"Переключить тему",exact:true}).click();
     assert.equal(await page.locator(".desk").getAttribute("data-theme"),"dark");
     await oldCard.getByText("Было",{exact:true}).first().waitFor();
@@ -85,7 +87,7 @@ function listen() {
     assert.equal((await api()).revision,initial.revision);
     const apply = page.waitForRequest(req=>req.url().endsWith("/api/patch/apply") && req.method()==="POST");
     await page.getByRole("button",{name:"Применить",exact:true}).click();
-    assert.equal((await apply).postDataJSON().scope_node_id,"demo-tv");
+    assert.equal((await apply).postDataJSON().scope_node_id,"demo-landing");
     await page.getByText("Правки применены",{exact:true}).waitFor();
     const saved = await api();
     assert.equal(saved.revision,initial.revision+1);

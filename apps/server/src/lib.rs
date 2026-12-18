@@ -411,8 +411,8 @@ mod tests {
     #[tokio::test]
     async fn preview_is_non_mutating_and_uses_same_ids_as_apply() {
         let app = app();
-        let patch = json!({"base_revision":0,"project_id":"demo-goosetv","tree_id":"demo-roadmap",
-            "operations":[{"op":"add","parent_id":"demo-root","title":"Check"}]});
+        let patch = json!({"base_revision":0,"project_id":"demo-launch","tree_id":"demo-launch-plan",
+            "operations":[{"op":"add","parent_id":"demo-launch-root","title":"Check"}]});
         let result = send(
             &app,
             Method::POST,
@@ -436,13 +436,13 @@ mod tests {
             0
         );
         assert_eq!(
-            result["workspace"]["projects"][0]["trees"][0]["nodes"][5]["id"],
+            result["workspace"]["projects"][0]["trees"][0]["nodes"][4]["id"],
             pending_id
         );
         let applied =
             body(send(&app, Method::POST, "/api/patch/apply", Some(patch.clone())).await).await;
         assert_eq!(
-            applied["projects"][0]["trees"][0]["nodes"][5]["id"],
+            applied["projects"][0]["trees"][0]["nodes"][4]["id"],
             pending_id
         );
         assert_eq!(applied["revision"], 1);
@@ -465,7 +465,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            5
+            4
         );
     }
 
@@ -473,15 +473,15 @@ mod tests {
     async fn cycle_and_foreign_node_cannot_be_applied() {
         let app = app();
         let make_patch = |id| {
-            json!({"base_revision":0,"project_id":"demo-goosetv","tree_id":"demo-roadmap",
-            "operations":[{"op":"move","id":id,"parent_id":"demo-resume"}]})
+            json!({"base_revision":0,"project_id":"demo-launch","tree_id":"demo-launch-plan",
+            "operations":[{"op":"move","id":id,"parent_id":"demo-landing"}]})
         };
         assert_eq!(
             send(
                 &app,
                 Method::POST,
                 "/api/patch/apply",
-                Some(make_patch("demo-root"))
+                Some(make_patch("demo-launch-root"))
             )
             .await
             .status(),
@@ -504,7 +504,7 @@ mod tests {
         );
     }
 
-    const CHECKPOINTS: &str = "/api/checkpoints?project_id=demo-goosetv&tree_id=demo-roadmap";
+    const CHECKPOINTS: &str = "/api/checkpoints?project_id=demo-launch&tree_id=demo-launch-plan";
 
     fn node<'a>(ws: &'a Value, id: &str) -> &'a Value {
         ws["projects"][0]["trees"][0]["nodes"]
@@ -519,18 +519,18 @@ mod tests {
     async fn scoped_patches_cannot_escape_branch_and_export_redacts_siblings() {
         let app = app();
         for rejected in [
-            json!({"op":"move","id":"demo-tv","parent_id":"demo-root"}),
-            json!({"op":"move","id":"demo-resume","parent_id":"demo-web"}),
+            json!({"op":"move","id":"demo-landing","parent_id":"demo-launch-root"}),
+            json!({"op":"move","id":"demo-landing","parent_id":"demo-photos"}),
             json!({"op":"add","parent_id":null,"title":"Another root"}),
-            json!({"op":"update","id":"demo-web","title":"Wrong branch"}),
+            json!({"op":"update","id":"demo-photos","title":"Wrong branch"}),
             json!({"op":"add","parent_id":"new:future","title":"Unknown alias"}),
         ] {
-            let patch = json!({"base_revision":0,"project_id":"demo-goosetv","tree_id":"demo-roadmap",
-                "scope_node_id":"demo-tv","operations":[rejected]});
+            let patch = json!({"base_revision":0,"project_id":"demo-launch","tree_id":"demo-launch-plan",
+                "scope_node_id":"demo-landing","operations":[rejected]});
             let response = send(&app, Method::POST, "/api/patch/apply", Some(patch)).await;
             assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         }
-        let result = send(&app, Method::GET, "/api/export?project_id=demo-goosetv&tree_id=demo-roadmap&format=prompt&scope_node_id=demo-tv", None).await;
+        let result = send(&app, Method::GET, "/api/export?project_id=demo-launch&tree_id=demo-launch-plan&format=prompt&scope_node_id=demo-landing", None).await;
         let prompt = String::from_utf8(
             to_bytes(result.into_body(), 100_000)
                 .await
@@ -538,11 +538,11 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert!(prompt.contains(r#""scope_node_id":"demo-tv""#));
+        assert!(prompt.contains(r#""scope_node_id":"demo-landing""#));
         assert!(
-            !prompt.contains("demo-root")
-                && !prompt.contains("demo-web")
-                && !prompt.contains("demo-mobile")
+            !prompt.contains("demo-launch-root")
+                && !prompt.contains("demo-photos")
+                && !prompt.contains("demo-copy")
         );
         assert!(
             body(send(&app, Method::GET, CHECKPOINTS, None).await).await["checkpoints"]
@@ -555,11 +555,11 @@ mod tests {
     #[tokio::test]
     async fn nested_ai_patch_branch_checkpoint_and_restore_are_transactional() {
         let app = app();
-        let patch = json!({"base_revision":0,"project_id":"demo-goosetv","tree_id":"demo-roadmap",
-        "scope_node_id":"demo-tv","operations":[
-            {"op":"add","client_id":"new:plan","parent_id":"demo-tv","title":"Перевірка"},
+        let patch = json!({"base_revision":0,"project_id":"demo-launch","tree_id":"demo-launch-plan",
+        "scope_node_id":"demo-landing","operations":[
+            {"op":"add","client_id":"new:plan","parent_id":"demo-landing","title":"Перевірка"},
             {"op":"add","parent_id":"new:plan","title":"До запуску"},
-            {"op":"update","id":"demo-resume","status":"done"}
+            {"op":"update","id":"demo-landing","status":"done"}
         ]});
         let pending = body(
             send(
@@ -594,7 +594,7 @@ mod tests {
         );
         let history = body(send(&app, Method::GET, CHECKPOINTS, None).await).await;
         let record = &history["checkpoints"][0];
-        assert_eq!(record["node_id"], "demo-tv");
+        assert_eq!(record["node_id"], "demo-landing");
         assert_eq!(record["revision"], 0);
         assert!(record["created_at"].as_str().unwrap().ends_with('Z'));
 
@@ -624,25 +624,31 @@ mod tests {
         )
         .await;
         assert_eq!(
-            node(&preview["workspace"], "demo-web")["title"],
+            node(&preview["workspace"], "demo-photos")["title"],
             "Keep outside branch"
         );
-        assert_eq!(node(&preview["workspace"], "demo-resume")["status"], "todo");
+        assert_eq!(
+            node(&preview["workspace"], "demo-landing")["status"],
+            "doing"
+        );
         let actual = body(send(&app, Method::GET, "/api/workspace", None).await).await;
-        assert_eq!(node(&actual, "demo-resume")["status"], "done");
+        assert_eq!(node(&actual, "demo-landing")["status"], "done");
         let restored =
             body(send(&app, Method::POST, "/api/checkpoints/restore", Some(req)).await).await;
-        assert_eq!(node(&restored, "demo-web")["title"], "Keep outside branch");
-        assert_eq!(node(&restored, "demo-resume")["status"], "todo");
+        assert_eq!(
+            node(&restored, "demo-photos")["title"],
+            "Keep outside branch"
+        );
+        assert_eq!(node(&restored, "demo-landing")["status"], "doing");
         assert_eq!(restored["revision"], 3);
         assert_eq!(
             restored["projects"][0]["trees"][0]["nodes"]
                 .as_array()
                 .unwrap()
                 .len(),
-            5
+            4
         );
         let undone = body(send(&app, Method::POST, "/api/undo?base_revision=3", None).await).await;
-        assert_eq!(node(&undone, "demo-resume")["status"], "done");
+        assert_eq!(node(&undone, "demo-landing")["status"], "done");
     }
 }

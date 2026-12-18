@@ -34,9 +34,11 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
   try {
     const page=await browser.newPage({viewport:{width:1536,height:950}}); page.setDefaultTimeout(5000);
     const errors=[]; page.on('pageerror',e=>errors.push(String(e))); page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+    const {withNestedLanding}=require("./demo-fixture.cjs");
+    const seededRevision=await withNestedLanding(page.request,url);
     await page.goto(url);
     const node=id=>page.locator('#canvas-node-'+id);
-    const tv=node('demo-tv'), android=node('demo-mobile');
+    const tv=node('demo-landing'), android=node('demo-photos');
     await tv.waitFor();
     const paint=()=>page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
     const box=async loc=>{const b=await loc.boundingBox();assert.ok(b);return b;};
@@ -68,8 +70,8 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     assert.ok((await android.getAttribute('class')).includes('selected'),'drag not a click selecting dragged node');
     const edgeAfter=await page.locator('.connection').evaluateAll(es=>es.map(e=>e.getAttribute('d')));
     assert.notDeepEqual(edgeBefore,edgeAfter);
-    assert.equal((await state('demo-tv')).parent_id,'demo-root');
-    assert.equal((await W()).revision,0);
+    assert.equal((await state('demo-landing')).parent_id,'demo-launch-root');
+    assert.equal((await W()).revision,seededRevision);
     await page.reload();
     await tv.waitFor();
     const persisted=await box(tv);
@@ -77,7 +79,7 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     console.log('drag offset persisted, edges updated, no accidental click or hierarchy mutation');
     // Drag a rightmost card far enough to expand map width while using Fit.
     // The application must hold the current scale rather than shrink away from the pointer.
-    const far=node('demo-resume');
+    const far=node('qa-landing-mobile');
     await page.locator('.zoom button').last().click();
     await paint();
     const fitZoom=await page.locator('.zoom-number').textContent();
@@ -126,7 +128,7 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     await dialog.locator('textarea').fill('Настоящий комментарий для QA');
     await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
-    assert.equal((await state('demo-tv')).comments[0].text,'Настоящий комментарий для QA');
+    assert.equal((await state('demo-landing')).comments[0].text,'Настоящий комментарий для QA');
     const bubble=page.getByRole('button',{name:'Комментарии: 1',exact:true});
     await bubble.click();
     await page.locator('details.canvas-comments[open]').waitFor();
@@ -136,7 +138,7 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     await bubble.press('Enter');
     await page.locator('details.canvas-comments[open]').waitFor();
     for(const format of ['markdown','prompt','changes']){
-       const exported=await page.request.get(url+'/api/export?project_id=demo-goosetv&tree_id=demo-roadmap&format='+format);
+       const exported=await page.request.get(url+'/api/export?project_id=demo-launch&tree_id=demo-launch-plan&format='+format);
        assert.ok(exported.ok());assert.ok(!(await exported.text()).includes('Настоящий комментарий для QA'));
     }
     await tv.focus(); await page.keyboard.press('Shift+F10');
@@ -147,8 +149,8 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     await page.locator('textarea[name=notes]').fill('Заметка отдельно');
     await page.getByRole('button',{name:'Сохранить',exact:true}).click();
     await page.locator('.modal').waitFor({state:'hidden'});
-    assert.equal((await state('demo-tv')).notes,'Заметка отдельно');
-    assert.equal((await state('demo-tv')).comments[0].text,'Настоящий комментарий для QA');
+    assert.equal((await state('demo-landing')).notes,'Заметка отдельно');
+    assert.equal((await state('demo-landing')).comments[0].text,'Настоящий комментарий для QA');
     console.log('right click + keyboard context, separate note/comment, and focus passed');
 
     const del=async()=>{
@@ -157,22 +159,22 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
         await dialog.getByText('Узлов будет удалено: 2').waitFor();
     };
     await del(); await dialog.getByRole('button',{name:'Отмена'}).click();
-    assert.ok(await state('demo-resume'));
+    assert.ok(await state('qa-landing-mobile'));
     await del(); await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
-    assert.equal(await state('demo-tv'),undefined);
-    assert.equal(await state('demo-resume'),undefined);
-    assert.ok(await state('demo-mobile'));
+    assert.equal(await state('demo-landing'),undefined);
+    assert.equal(await state('qa-landing-mobile'),undefined);
+    assert.ok(await state('demo-photos'));
     await page.getByRole('button',{name:'Отменить действие',exact:true}).click();
     await tv.waitFor();
-    assert.ok(await state('demo-resume'));
-    assert.equal((await state('demo-tv')).notes,'Заметка отдельно');
-    assert.equal((await state('demo-tv')).comments.length,1);
+    assert.ok(await state('qa-landing-mobile'));
+    assert.equal((await state('demo-landing')).notes,'Заметка отдельно');
+    assert.equal((await state('demo-landing')).comments.length,1);
     console.log('confirm subtree count, cancel, safe delete, Undo passed');
 
     await page.getByRole('button',{name:'Для ИИ',exact:true}).click();
     await page.getByRole('button',{name:'Вставить правки',exact:true}).click();
-    await page.getByLabel('Вставьте JSON, который вернул ИИ').fill(JSON.stringify({base_revision:(await W()).revision,project_id:'demo-goosetv',tree_id:'demo-roadmap',operations:[{op:'update',id:'demo-tv',title:'Test Preview'}]}));
+    await page.getByLabel('Вставьте JSON, который вернул ИИ').fill(JSON.stringify({base_revision:(await W()).revision,project_id:'demo-launch',tree_id:'demo-launch-plan',operations:[{op:'update',id:'demo-landing',title:'Test Preview'}]}));
     await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
     await page.locator('.node.affected').waitFor();
     const previewBox=await box(tv);
@@ -192,15 +194,15 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     const firstY=await getY();
     await page.mouse.move(start.x+24,start.y+25);await page.mouse.down();
     await page.mouse.move(start.x+20,edge.y+4,{steps:6});
-    await page.waitForFunction(y=>parseInt(document.querySelector('#canvas-node-demo-tv').style.top,10)<Math.min(-60,y-200),firstY);
+    await page.waitForFunction(y=>parseInt(document.querySelector('#canvas-node-demo-landing').style.top,10)<Math.min(-60,y-200),firstY);
     await page.mouse.up();
     const highY=await getY();
     const raised=await box(tv);
     await page.mouse.move(raised.x+24,Math.max(edge.y+5,raised.y+26));await page.mouse.down();
     await page.mouse.move(raised.x+25,edge.y+edge.height-6,{steps:12});
-    await page.waitForFunction(y=>parseInt(document.querySelector('#canvas-node-demo-tv').style.top,10)>y+1000,highY);
+    await page.waitForFunction(y=>parseInt(document.querySelector('#canvas-node-demo-landing').style.top,10)>y+1000,highY);
     await page.mouse.up();
-    assert.equal((await state('demo-tv')).parent_id,'demo-root');
+    assert.equal((await state('demo-landing')).parent_id,'demo-launch-root');
     const multi=await W();
     multi.projects[0].trees[0].nodes.push({id:'qa-root-two',parent_id:null,title:'Независимая ветка',kind:'task',status:'done',notes:'',next_step:'',comments:[]});
     const write=await page.request.put(url+'/api/workspace',{data:multi});

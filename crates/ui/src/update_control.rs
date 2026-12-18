@@ -2,7 +2,7 @@ use crate::{App, Icon, W, api, focus_after_render, trap_tab};
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-const PUBLIC_RELEASES: &str = "https://github.com/goosevv/GooseDesk-downloads/releases/latest";
+const PUBLIC_RELEASES: &str = "https://github.com/goosevv/GooseDesk/releases/latest";
 
 #[derive(Clone)]
 enum State {
