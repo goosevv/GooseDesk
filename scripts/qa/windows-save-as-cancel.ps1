@@ -65,11 +65,9 @@ function Buttons([System.Windows.Automation.AutomationElement]$Within) {
   $Within.FindAll($descendants, $buttonCondition) | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen }
 }
 function Click-NativeUI([System.Windows.Automation.AutomationElement]$Item, [System.Windows.Automation.AutomationElement]$Window, [int]$ProcessId) {
-    $pattern = $null
-    if ($Item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)) {
-        ([System.Windows.Automation.InvokePattern]$pattern).Invoke()
-        return
-    }
+    # The WebView menu can disappear synchronously when a button is activated.
+    # Use a checked desktop click instead of an InvokePattern request whose
+    # response can be read only after the activated node disappears.
     $info = $Item.Current
     $bounds = $info.BoundingRectangle
     if (!$info.IsEnabled -or $info.IsOffscreen -or $bounds.IsEmpty -or $bounds.Width -lt 2 -or $bounds.Height -lt 2) {
