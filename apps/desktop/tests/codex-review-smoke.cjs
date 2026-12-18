@@ -27,15 +27,15 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
     await plain.close();
 
     const seeded=JSON.stringify({title:'Кодревью 18.12',task:'Проверь окна и обновление.\nОтдельно проверь обе темы.'},null,2);
-    for (const lang of ['ru','uk','en']) {
+    for (const provider of ['codex','claude']) for (const lang of ['ru','uk','en']) {
       const page=await browser.newPage({viewport:{width:520,height:490}});
       page.setDefaultTimeout(5000);
       const errors=[]; page.on('pageerror',e=>errors.push(e.message));
-      await page.addInitScript(({lang,seeded})=>{
+      await page.addInitScript(({lang,seeded,provider})=>{
         window.calls=[];
         const signedIn=lang==='en';
         const state={
-          lang,dark:lang!=='en',folder:null,folder_invalid:false,run_enabled:signedIn,
+          provider,lang,dark:lang!=='en',folder:null,folder_invalid:false,run_enabled:signedIn,
           cli:signedIn?'C:\\Verified Package\\bin\\codex.exe':null,cli_version:'0.179.0',
           models:signedIn?['mock-sol','mock-nova']:[],default_model:signedIn?'mock-sol':null,
           card:{project:'Test Project',tree:'Tree',title:'Card',revision:42,prompt:seeded},
@@ -72,7 +72,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
           }
           throw Error('Unknown command');
         }};
-      },{lang,seeded});
+      },{lang,seeded,provider});
       await page.goto(url);
       await page.locator('#form').waitFor();
       assert.equal(await page.locator('html').getAttribute('lang'),lang);
@@ -91,7 +91,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
       await page.getByRole('dialog').waitFor();
       assert.equal(await page.locator('#confirm-prompt').textContent(),seeded);
       assert.deepEqual(await page.evaluate(()=>window.calls.filter(([type])=>type==='codex_prepare_desktop').at(-1)[1]),
-        {draft:{revision:42,prompt:seeded,folder_only:false}});
+        {draft:{provider,revision:42,prompt:seeded,folder_only:false}});
       await page.keyboard.press('Escape');
       await page.waitForFunction(()=>window.calls.some(([type])=>type==='codex_cancel'));
 
@@ -103,7 +103,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
       assert.equal(await page.locator('#confirm-prompt strong').count(),0);
       assert.equal(await page.locator('#confirm-model').isVisible(),false);
       assert.deepEqual(await page.evaluate(()=>window.calls.filter(([type])=>type==='codex_prepare_desktop').at(-1)[1]),
-        {draft:{revision:42,prompt:clean,folder_only:false}});
+        {draft:{provider,revision:42,prompt:clean,folder_only:false}});
       assert.ok(!(await page.evaluate(()=>window.calls)).some(([type])=>type==='codex_start_desktop'));
       await page.keyboard.press('Escape');
       await page.waitForFunction(()=>window.calls.filter(([type])=>type==='codex_cancel').length===2);
@@ -124,19 +124,30 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
         await page.getByRole('dialog').waitFor();
         assert.match(await page.getByRole('dialog').textContent(),/receives only the folder/);
         assert.deepEqual(await page.evaluate(()=>window.calls.filter(([type])=>type==='codex_prepare_desktop').at(-1)[1]),
-          {draft:{revision:42,prompt:long,folder_only:true}});
+          {draft:{provider,revision:42,prompt:long,folder_only:true}});
         await page.locator('#start').click();
         await page.locator('#handoff').waitFor();
-        assert.match(await page.locator('#handoff').textContent(),/send it yourself/);
+        assert.match(await page.locator('#handoff').textContent(),/send it yourself/i);
         assert.equal(await page.locator('#reviewed-prompt').inputValue(),long);
         await page.evaluate(()=>{window.linkFailure='desktop_unavailable'});
         await page.locator('#prompt').fill(clean);
         await page.locator('#approve').click();
         await page.locator('#start').click();
         await page.getByRole('alert').waitFor();
-        assert.match(await page.getByRole('alert').textContent(),/Windows found no/);
+        assert.match(await page.getByRole('alert').textContent(),provider==='claude'?/No Claude Code link handler/:/Windows found no/);
         assert.equal(await page.locator('#handoff').isVisible(),false);
         assert.ok(!(await page.evaluate(()=>window.calls)).some(([type])=>type==='codex_start'));
+      }
+      if (provider==='claude') {
+        assert.equal(await page.locator('.target-picker').isVisible(),false);
+        assert.equal(await page.locator('#cli-options').isVisible(),false);
+        assert.equal(await page.title(),'GooseDesk · Claude Code');
+        assert.equal(await page.locator('.popup-caption-context').textContent(),'Claude Code');
+        assert.match(await page.locator('h1').textContent(),/Claude Code/);
+        assert.ok(!(await page.evaluate(()=>window.calls)).some(([type])=>['codex_prepare','codex_start'].includes(type)));
+        assert.deepEqual(errors,[]);
+        await page.close();
+        continue;
       }
       await selectTarget('cli');
       assert.equal(await page.locator('#cli-options').isVisible(),true);
@@ -175,7 +186,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
       assert.deepEqual(errors,[]);
       await page.close();
     }
-    console.log("PASS: RU/UK/EN, browser blocked, Desktop defaults without CLI, plain text, explicit cancellation, draft handoff, long-text folder-only fallback, handler failure, and preserved CLI model/copy flow.");
+    console.log('PASS: Codex + Claude × RU/UK/EN, provider-specific popup and caption, no ambient launch, plain text, cancel, confirmed draft, complete oversized fallback, missing handler; Codex CLI unchanged.');
   } finally {
     if(browser) await browser.close();
     server.closeAllConnections(); server.close();

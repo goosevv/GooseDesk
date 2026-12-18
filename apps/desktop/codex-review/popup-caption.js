@@ -33,7 +33,7 @@
   name.textContent = 'GooseDesk';
   const context = document.createElement('span');
   context.className = 'popup-caption-context';
-  context.textContent = 'Codex';
+  context.textContent = document.documentElement.dataset.reviewBrand || (document.querySelector('#form') ? '' : 'Codex');
   drag.append(svg('0 0 72 72', mark), name, context);
   const controls = document.createElement('div');
   controls.className = 'popup-window-controls'; controls.setAttribute('role', 'group');

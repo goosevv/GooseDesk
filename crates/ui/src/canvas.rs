@@ -2,7 +2,9 @@
 mod placement;
 
 use crate::{
-    App, Icon, W, focus_after_render,
+    App, Icon, W,
+    blank_map_menu::{BlankMapMenu, BlankMenu, SURFACE_ID},
+    focus_after_render,
     model::{self, NodeComment, Tree},
     node_menu::{NodeMenu, NodeMenuState},
     put_setting, setting, status, trap_tab,
@@ -138,7 +140,7 @@ fn focus_id(id: String) {
 fn offset_key(tree: &str, node: &str) -> String {
     format!("goosedesk.canvas.{}:{tree}:{node}", tree.len())
 }
-fn read_offset(tree: &str, node: &str) -> Option<Point> {
+pub(crate) fn read_offset(tree: &str, node: &str) -> Option<Point> {
     let raw = setting(&offset_key(tree, node))?;
     let (x, y) = raw.split_once(',')?;
     let point: Point = (x.parse().ok()?, y.parse().ok()?);
@@ -548,8 +550,12 @@ impl CanvasInput {
     }
 }
 
+pub(crate) fn link_bend(from_x: i32, to_x: i32) -> i32 {
+    (to_x - from_x).unsigned_abs().clamp(12, 155) as i32 / 2
+}
+
 fn curve(from: Point, to: Point) -> String {
-    let bend = (to.0 - from.0).unsigned_abs().clamp(12, 155) as i32 / 2;
+    let bend = link_bend(from.0, to.0);
     format!(
         "M {} {} C {} {}, {} {}, {} {}",
         from.0,
@@ -563,14 +569,19 @@ fn curve(from: Point, to: Point) -> String {
     )
 }
 
-#[component]
-pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoView {
+/// Map space (without camera, selection, panning or zoom), also used by file export.
+pub(crate) fn base_layout(tree: &Tree) -> Vec<model::Place> {
     let (mut positions, _, _) = model::graph(&tree.nodes);
-    // That layout includes a gutter for the deleted synthetic root. Keep relative
-    // offsets and spacing but put actual roots in the first column.
     for position in &mut positions {
+        // Keep the first column where the real map places its roots, not in the old synthetic-root gutter.
         position.x -= 250;
     }
+    positions
+}
+
+#[component]
+pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoView {
+    let positions = base_layout(&tree);
     let idpos: HashMap<_, _> = positions
         .iter()
         .map(|p| (p.node.id.clone(), (p.x, p.y, p.width)))
@@ -592,6 +603,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         ready: RwSignal::new(false),
     };
     let menu = NodeMenuState::new(a);
+    let blank_menu = BlankMenu::new(a);
     let positions = StoredValue::new(positions);
     let area = Memo::new(move |_| {
         positions.with_value(|list| {
@@ -643,7 +655,10 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
     });
     view! {
         <section class="map-area canvas-map" class:canvas-editable=move||!a.busy.get()&&a.preview.get().is_none()>
-            <div class="map-grid" node_ref=input.grid tabindex="0" aria-label=move||a.s(W::Map)
+            <div class="map-grid" id=SURFACE_ID node_ref=input.grid tabindex="0" aria-label=move||a.s(W::Map)
+                aria-haspopup=move||blank_menu.enabled().then_some("menu")
+                aria-expanded=move||blank_menu.enabled().then(||blank_menu.open_now().to_string())
+                on:contextmenu=move|e|blank_menu.pointer(e) on:keydown=move|e|blank_menu.keyboard(e)
                 class:canvas-ready=move||input.ready.get() class:canvas-panning=move||input.pan.with(|p|p.is_some())
                 on:wheel:capture=move|e|input.wheel(e,actual_width())
                 on:pointerdown:capture=move|e|input.start_pan(e)
@@ -737,6 +752,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                 <span></span><button class="icon-button" title=move||a.s(W::Fit) aria-label=move||a.s(W::Fit) on:click=move|_|input.fit(area.get_untracked())><Icon name="locate-fixed"/></button>
             </div>
             <NodeMenu state=menu/>
+            <BlankMapMenu state=blank_menu/>
         </section>
     }
 }

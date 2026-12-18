@@ -8,7 +8,7 @@
 .popup-window-controls{display:flex}
 #popup-caption button{display:grid;place-items:center;width:42px;padding:0;border:0;border-radius:0;background:transparent;color:inherit;box-shadow:none;filter:none;cursor:default}
 #popup-caption button>svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}
-#popup-caption button:hover{background:#e9eee7}
+#popup-caption button:hover{background:#e3efff}
 :root.dark #popup-caption button:hover{background:#2a2d35}
 #popup-caption button[data-caption=close]:hover{background:#bc424c;color:white}
 #popup-caption button:focus-visible{outline:2px solid var(--focus,var(--button));outline-offset:-4px}

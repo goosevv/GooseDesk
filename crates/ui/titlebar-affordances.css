@@ -9,6 +9,21 @@
   --selected:#2c3442; --hover-surface:#2a2d35; --hover-strong:#333d4d;
   --active-border:#738aad; --caption-close:#b74751; --caption-close-ink:#fff;
 }
+/* Frosted blue accents for the light Atlas; dark mode stays separate. */
+.desk[data-theme=light] {
+  --bg:#fff; --rail:#eef5ff; --panel:#f4f8ff; --card:#fff; --map:#f3f8ff;
+  --dot:#ccddf2; --ink:#182c46; --muted:#4b607b; --line:#c9d7ea;
+  --accent:#1e56a4; --accent-ink:#fff; --selected:#e3efff;
+  --root:#1f4f91; --root-ink:#fff; --edge:#718dae;
+  --warn:#794513; --warn-bg:#fff5e3; --danger:#9a3945; --shadow:#19355d23;
+  --focus:#2e65b8; --hover-surface:#ecf4ff; --hover-strong:#dceaff;
+  --active-border:#6f8bb0; --quiet-hover:#e5effd; --kbd:#4d6480;
+}
+.desk[data-theme=light] .node{box-shadow:0 2px 3px #19355d0d}
+.desk[data-theme=light] .node.selected{box-shadow:inset 0 0 0 1px var(--accent)}
+.desk[data-theme=light] .node.canvas-dragging{box-shadow:0 8px 24px var(--shadow)}
+.desk[data-theme=light] [data-status=done]{color:#35656b}
+.desk[data-theme=light] .modal-backdrop{background:#13213aa6}
 .desk :is(button,a,input,textarea,select,[tabindex]):focus-visible {
   outline:1.5px solid var(--focus);
   outline-offset:2px;
@@ -91,3 +106,9 @@
   .desk .content.has-ai>.ai{min-height:0;overflow:auto;}
 }
 
+
+/* Each unchanged provider file has its own space before the plain-text destination. */
+.canvas-menu button.handoff-menu-item{gap:2px;padding-block:2px;padding-inline-start:1px}
+.handoff-logo{width:32px;height:32px;flex:none;display:grid;place-items:center}
+.handoff-logo img{display:block;width:32px;height:32px;object-fit:contain}
+.handoff-logo img.handoff-logo-claude{width:18px;height:18px}

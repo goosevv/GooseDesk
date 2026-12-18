@@ -165,7 +165,10 @@ async function audit(page, selectors, note){
       await page.keyboard.press("Escape");
       if(theme==="dark")await page.getByRole("button",{name:"Переключить тему",exact:true}).click();
     }
+    const closeSent=page.waitForResponse(res=>res.url().endsWith("/api/window/action")
+      && res.request().method()==="POST" && res.request().postDataJSON().action==="close");
     await page.getByRole("button",{name:"Закрыть окно",exact:true}).click();
+    assert.equal((await closeSent).status(),200);
     assert.ok(actions.includes("close"));
     await page.setViewportSize({width:720,height:500});
     assert.ok(await controlsGroup.isVisible());

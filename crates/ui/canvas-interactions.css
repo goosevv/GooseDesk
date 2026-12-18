@@ -17,7 +17,7 @@
 .desk[data-theme=dark] [data-status=todo]::before{background:#e7ba54;box-shadow:0 0 4px 1px #e7ba5460}
 .desk[data-theme=dark] [data-status=done]::before{background:#84a8b6}
 .canvas-menu-layer{position:fixed;inset:0;z-index:5}
-.canvas-menu{position:fixed;display:grid;gap:3px;width:min(252px,calc(100vw - 8px));max-height:calc(100dvh - 8px);overflow:auto;padding:5px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 25px var(--shadow)}
+.canvas-menu{position:fixed;top:var(--node-menu-top,4px);display:grid;gap:3px;width:min(252px,calc(100vw - 8px));max-height:calc(100dvh - var(--node-menu-top,4px) - 4px);overflow:auto;padding:5px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 25px var(--shadow)}
 .canvas-menu button{display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 8px;text-align:left;font-size:13px;border-radius:5px}
 .canvas-menu button:hover,.canvas-menu button:focus-visible{background:var(--selected)}
 .desk{--frozen:#2e5d9c}
@@ -40,3 +40,8 @@
 .canvas-comments summary{cursor:pointer;color:var(--accent)}
 .canvas-comments ul{margin:5px 0 0;padding-inline-start:19px;max-height:112px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .canvas-comments li+li{margin-top:4px}
+
+/* Let long task titles shrink inside fixed-width cards. The button's title
+   and accessible name still expose the complete text. */
+.canvas-map .node{grid-template-columns:minmax(0,1fr)}
+.canvas-map .node strong,.canvas-map .node strong>span{min-width:0}

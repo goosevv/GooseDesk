@@ -1,10 +1,20 @@
 //! Only the documented local new-chat composer URI; never a URL supplied by IPC.
 //! The native caller must have a fresh, one-use review ticket before dispatch.
 use crate::codex_job::{Confirmation, Scope, WorkingFolder, safe_prompt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Instant};
 
 const NEW_CHAT: &str = "codex://threads/new?path=";
+// Official local composer: https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link
+const CLAUDE_CODE: &str = "claude://code/new?folder=";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Provider {
+    #[default]
+    Codex,
+    Claude,
+}
 // Conservative app limit for the fully escaped URI passed to the Windows handler.
 // It is not a claim about every installed Desktop build's maximum accepted length.
 const MAX_URL_BYTES: usize = 2_048;
@@ -13,6 +23,24 @@ const MAX_URL_BYTES: usize = 2_048;
 pub(crate) enum DesktopMode {
     Draft,
     FolderOnly,
+    ClaudeDraft,
+    ClaudeFolderOnly,
+}
+impl DesktopMode {
+    pub(crate) fn for_provider(provider: Provider, folder_only: bool) -> Self {
+        match (provider, folder_only) {
+            (Provider::Codex, false) => Self::Draft,
+            (Provider::Codex, true) => Self::FolderOnly,
+            (Provider::Claude, false) => Self::ClaudeDraft,
+            (Provider::Claude, true) => Self::ClaudeFolderOnly,
+        }
+    }
+    fn provider(self) -> Provider {
+        match self {
+            Self::Draft | Self::FolderOnly => Provider::Codex,
+            Self::ClaudeDraft | Self::ClaudeFolderOnly => Provider::Claude,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -77,10 +105,17 @@ impl DesktopLink {
         if !safe_prompt(prompt) {
             return Err("invalid_input");
         }
-        let mut url = String::from(NEW_CHAT);
+        let mut url = String::from(match mode.provider() {
+            Provider::Codex => NEW_CHAT,
+            Provider::Claude => CLAUDE_CODE,
+        });
         append_component(&mut url, win32_absolute(path)?)?;
-        if mode == DesktopMode::Draft {
-            url.push_str("&prompt=");
+        if matches!(mode, DesktopMode::Draft | DesktopMode::ClaudeDraft) {
+            url.push_str(if mode == DesktopMode::ClaudeDraft {
+                "&q="
+            } else {
+                "&prompt="
+            });
             append_component(&mut url, prompt)?;
         }
         Ok(Self { url, mode })
@@ -95,8 +130,12 @@ impl DesktopLink {
         revision: u64,
         folder: &WorkingFolder,
         now: Instant,
+        expected: Provider,
     ) -> Result<Self, &'static str> {
         let (approved, mode) = confirmation.take_desktop(ticket, scope, revision, folder, now)?;
+        if mode.provider() != expected {
+            return Err("review_changed");
+        }
         Self::new(&approved.folder.path, &approved.prompt, mode)
     }
 
@@ -106,8 +145,8 @@ impl DesktopLink {
     ) -> Result<Opened, &'static str> {
         open_uri(&self.url)?;
         let status = match self.mode {
-            DesktopMode::Draft => Status::DraftOpened,
-            DesktopMode::FolderOnly => Status::FolderOpened,
+            DesktopMode::Draft | DesktopMode::ClaudeDraft => Status::DraftOpened,
+            DesktopMode::FolderOnly | DesktopMode::ClaudeFolderOnly => Status::FolderOpened,
         };
         Ok(Opened { status })
     }
@@ -257,31 +296,58 @@ mod tests {
         let mut gate = Confirmation::default();
         let opened = Cell::new(0);
         let mut attempt = |ticket: &str, revision: u64| {
-            DesktopLink::take_approved(&mut gate, ticket, &scope, revision, &folder, now)?
-                .dispatch(|uri| {
-                    opened.set(opened.get() + 1);
-                    assert_eq!(uri, "codex://threads/new?path=C%3A%5CWork%20Repo&prompt=Approved%20text%20~%2050%25");
-                    Ok(())
-                })
+            DesktopLink::take_approved(
+                &mut gate,
+                ticket,
+                &scope,
+                revision,
+                &folder,
+                now,
+                Provider::Codex,
+            )?
+            .dispatch(|uri| {
+                opened.set(opened.get() + 1);
+                assert_eq!(
+                    uri,
+                    "codex://threads/new?path=C%3A%5CWork%20Repo&prompt=Approved%20text%20~%2050%25"
+                );
+                Ok(())
+            })
         };
         assert_eq!(attempt("nothing", 54), Err("confirmation_required"));
         assert_eq!(opened.get(), 0);
         gate.issue_desktop("stale".into(), request.clone(), now, DesktopMode::Draft)
             .unwrap();
         assert!(matches!(
-            DesktopLink::take_approved(&mut gate, "stale", &scope, 55, &folder, now),
+            DesktopLink::take_approved(
+                &mut gate,
+                "stale",
+                &scope,
+                55,
+                &folder,
+                now,
+                Provider::Codex
+            ),
             Err("review_changed")
         ));
         assert_eq!(opened.get(), 0);
         gate.issue_desktop("fresh".into(), request, now, DesktopMode::Draft)
             .unwrap();
-        let result = DesktopLink::take_approved(&mut gate, "fresh", &scope, 54, &folder, now)
-            .unwrap()
-            .dispatch(|uri| {
-                opened.set(opened.get() + 1);
-                assert!(uri.ends_with("&prompt=Approved%20text%20~%2050%25"));
-                Ok(())
-            });
+        let result = DesktopLink::take_approved(
+            &mut gate,
+            "fresh",
+            &scope,
+            54,
+            &folder,
+            now,
+            Provider::Codex,
+        )
+        .unwrap()
+        .dispatch(|uri| {
+            opened.set(opened.get() + 1);
+            assert!(uri.ends_with("&prompt=Approved%20text%20~%2050%25"));
+            Ok(())
+        });
         assert_eq!(
             result,
             Ok(Opened {
@@ -289,10 +355,113 @@ mod tests {
             })
         );
         assert!(matches!(
-            DesktopLink::take_approved(&mut gate, "fresh", &scope, 54, &folder, now),
+            DesktopLink::take_approved(
+                &mut gate,
+                "fresh",
+                &scope,
+                54,
+                &folder,
+                now,
+                Provider::Codex
+            ),
             Err("confirmation_required")
         ));
         assert_eq!(opened.get(), 1);
+    }
+
+    #[test]
+    fn claude_code_only_opens_official_composer_and_does_not_drop_or_attach_anything() {
+        let path = Path::new(r"\\?\C:\Тест & проект");
+        let task = "Картка\n?send=1&file=/private#frag <task> 100%";
+        let mode = DesktopMode::for_provider(Provider::Claude, false);
+        let url = DesktopLink::new(path, task, mode).unwrap().url;
+        let parsed = Url::parse(&url).unwrap();
+        assert_eq!(
+            (parsed.scheme(), parsed.host_str(), parsed.path()),
+            ("claude", Some("code"), "/new")
+        );
+        assert!(parsed.fragment().is_none());
+        assert_eq!(
+            parsed.query_pairs().into_owned().collect::<Vec<_>>(),
+            [
+                ("folder".into(), r"C:\Тест & проект".into()),
+                ("q".into(), task.into())
+            ]
+        );
+        let long = "🍃".repeat(600);
+        assert!(matches!(
+            DesktopLink::new(path, &long, mode),
+            Err("desktop_link_too_long")
+        ));
+        let url = DesktopLink::new(
+            path,
+            &long,
+            DesktopMode::for_provider(Provider::Claude, true),
+        )
+        .unwrap()
+        .url;
+        assert_eq!(Url::parse(&url).unwrap().query_pairs().count(), 1);
+        assert!(!url.contains("&q="));
+    }
+
+    #[test]
+    fn provider_is_bound_to_the_ticket_not_selected_by_start_input() {
+        use crate::codex_job::Prepared;
+        let folder = WorkingFolder {
+            path: r"D:\Repo".into(),
+            volume: 2,
+            identity: [1; 16],
+            git_identity: [2; 16],
+        };
+        let scope = Scope {
+            project: "p".into(),
+            tree: "t".into(),
+            node: "n".into(),
+            lang: "uk".into(),
+            dark: true,
+        };
+        let now = Instant::now();
+        let req = Prepared {
+            scope: scope.clone(),
+            revision: 5,
+            folder: folder.clone(),
+            prompt: "task".into(),
+            resume: None,
+            model: None,
+        };
+        let mut c = Confirmation::default();
+        for (a, b) in [
+            (Provider::Claude, Provider::Codex),
+            (Provider::Codex, Provider::Claude),
+        ] {
+            c.issue_desktop(
+                "wrong".into(),
+                req.clone(),
+                now,
+                DesktopMode::for_provider(a, false),
+            )
+            .unwrap();
+            assert!(matches!(
+                DesktopLink::take_approved(&mut c, "wrong", &scope, 5, &folder, now, b),
+                Err("review_changed")
+            ));
+            assert!(matches!(
+                DesktopLink::take_approved(&mut c, "wrong", &scope, 5, &folder, now, a),
+                Err("confirmation_required")
+            ));
+            c.issue_desktop(
+                "good".into(),
+                req.clone(),
+                now,
+                DesktopMode::for_provider(a, false),
+            )
+            .unwrap();
+            let opened = DesktopLink::take_approved(&mut c, "good", &scope, 5, &folder, now, a)
+                .unwrap()
+                .dispatch(|_| Ok(()))
+                .unwrap();
+            assert_eq!(opened.status, Status::DraftOpened);
+        }
     }
 
     #[test]

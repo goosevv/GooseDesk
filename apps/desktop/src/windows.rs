@@ -41,6 +41,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         .invoke_handler(tauri::generate_handler![
             crate::codex_native::codex_popup_caption,
             crate::codex_native::codex_open_review,
+            crate::codex_native::claude_open_review,
             crate::codex_native::codex_open_settings,
             crate::codex_native::codex_settings,
             crate::codex_native::codex_set_default_model_settings,

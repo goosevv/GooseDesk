@@ -13,6 +13,7 @@ fn main() {
             tauri_build::AppManifest::new().commands(&[
                 "codex_popup_caption",
                 "codex_open_review",
+                "claude_open_review",
                 "codex_open_settings",
                 "codex_settings",
                 "codex_set_default_model_settings",

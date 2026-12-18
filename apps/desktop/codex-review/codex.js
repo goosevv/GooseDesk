@@ -92,10 +92,53 @@ const desktop = {
   }
 };
 
+// Only the trusted native review opener chooses the provider. Never accept a URL,
+// target scheme, chat ID or provider name from a card or confirmation payload.
+const claudeWords = {
+  ru: {
+    heading:'Задача для Claude Code', approve:'Проверить перед открытием Claude Code',
+    privacy:'После отправки Claude может передать текст задачи и данные проекта своему провайдеру. Уберите пароли, ключи и личные данные.',
+    desktopReady:'Claude Desktop откроет вкладку Code и попросит подтвердить папку. Задача останется черновиком.',
+    desktopTitle:'Открыть черновик в Claude Code?', desktopPermission:'Ссылка передаст Claude Desktop только выбранную папку и текст ниже. Проверьте их в Claude, затем отправьте задачу сами.',
+    desktopStart:'Открыть в Claude Code', desktopSent:'Ссылка передана системе для Claude Code',
+    desktopManual:'В Claude Desktop подтвердите папку и проверьте текст во вкладке Code. Если черновик пуст, скопируйте текст ниже. Нажмите «Отправить», когда будете готовы.',
+    folderPermission:'В Claude Desktop будет передана только папка. Вставьте полный текст вручную после открытия вкладки Code.',
+    folderSent:'Ссылка на папку передана системе для Claude Code', folderManual:'Подтвердите папку во вкладке Code, вставьте проверенный текст и отправьте его сами.',
+    tooLong:'Текст не помещается в ссылку. Чтобы не обрезать задачу, откройте только папку и скопируйте полный текст вручную.',
+    desktopUnavailable:'Не найдено приложение для ссылки Claude Code. Установите или обновите Claude Desktop либо скопируйте текст вручную.',
+    desktopFailed:'Не удалось открыть Claude Code. Задача не отправлена.',desktopPath:'Не удалось передать папку Claude Code. Выберите другую локальную папку.',unknown:'Окно Claude Code сейчас недоступно.'
+  },
+  uk: {
+    heading:'Завдання для Claude Code', approve:'Перевірити перед відкриттям Claude Code',
+    privacy:'Після надсилання Claude може передати текст завдання та дані проєкту своєму постачальнику. Вилучіть паролі, ключі й особисті дані.',
+    desktopReady:'Claude Desktop відкриє вкладку Code та попросить підтвердити папку. Завдання залишиться чернеткою.',
+    desktopTitle:'Відкрити чернетку в Claude Code?', desktopPermission:'Посилання передасть Claude Desktop лише вибрану папку й текст нижче. Перевірте їх у Claude, потім надішліть завдання самі.',
+    desktopStart:'Відкрити в Claude Code', desktopSent:'Посилання для Claude Code передано системі',
+    desktopManual:'У Claude Desktop підтвердьте папку та перевірте текст на вкладці Code. Якщо чернетка порожня, скопіюйте текст нижче. Натисніть «Надіслати», коли будете готові.',
+    folderPermission:'Claude Desktop отримає лише папку. Вставте повний текст вручну після відкриття вкладки Code.',
+    folderSent:'Посилання на папку для Claude Code передано системі', folderManual:'Підтвердьте папку на вкладці Code, вставте перевірений текст і надішліть його самі.',
+    tooLong:'Текст не вміщується в посилання. Щоб не обрізати завдання, відкрийте лише папку та скопіюйте повний текст вручну.',
+    desktopUnavailable:'Не знайдено застосунку для посилання Claude Code. Установіть або оновіть Claude Desktop чи скопіюйте текст вручну.',
+    desktopFailed:'Не вдалося відкрити Claude Code. Завдання не надіслано.',desktopPath:'Не вдалося передати папку Claude Code. Виберіть іншу локальну папку.',unknown:'Вікно Claude Code зараз недоступне.'
+  },
+  en: {
+    heading:'Task for Claude Code', approve:'Review before opening Claude Code',
+    privacy:'When you send, Claude may share the task and repository context with its model provider. Remove passwords, keys and personal information.',
+    desktopReady:'The Code tab in Claude Desktop will ask you to confirm the folder. The task stays an unsent draft.',
+    desktopTitle:'Open a draft in Claude Code?', desktopPermission:'The link passes only the chosen folder and the text below to Claude Desktop. Check both in Claude and send the task yourself.',
+    desktopStart:'Open in Claude Code', desktopSent:'Claude Code link handed to the operating system',
+    desktopManual:'In Claude Desktop, confirm the folder and review the draft in the Code tab. If the composer is empty, paste the text below. Send when ready.',
+    folderPermission:'Claude Desktop receives only the folder. Paste the complete text after the Code tab opens.',
+    folderSent:'Claude Code folder link handed to the operating system', folderManual:'Confirm the folder in the Code tab, paste the reviewed text and send it yourself.',
+    tooLong:'The draft is too long for a link. Open only the folder and copy the complete text manually instead of truncating the task.',
+    desktopUnavailable:'No Claude Code link handler was found. Install or update Claude Desktop, or copy the text manually.',
+    desktopFailed:'Could not open Claude Code. No task was submitted.',desktopPath:'Could not pass this folder to Claude Code. Choose another local folder.',unknown:'The Claude Code review is unavailable.'
+  }
+};
 const by = id => document.getElementById(id);
 const invoke = (command, payload = {}) => window.__TAURI_INTERNALS__.invoke(command,payload);
 const targetInputs = document.querySelectorAll('input[name="codex-target"]');
-const target = () => targetInputs[0].checked ? 'desktop' : 'cli';
+const target = () => state?.provider === 'claude' || targetInputs[0].checked ? 'desktop' : 'cli';
 let state, confirmed, pending, stale = false, folderOnlyOffered = false, t = {...words.en,...desktop.en};
 
 function notice(error) {
@@ -118,7 +161,8 @@ function setButtons() {
   const noDraft = !!off || !state?.folder || !!state?.folder_invalid || !by('prompt').value.trim();
   by('cli-options').hidden = !cli;
   by('lock').textContent = cli ? (state?.run_enabled && state.cli ? t.ready : t.locked) : t.desktopReady;
-  targetInputs.forEach(input => { input.disabled = !!off; });
+  document.querySelector('.target-picker').hidden = state?.provider === 'claude';
+  targetInputs.forEach(input => { input.disabled = !!off || state?.provider === 'claude'; });
   by('pick').disabled = !!off;
   by('refresh-cli').disabled = !!off;
   by('task-model').disabled = !!off || !state?.models?.length;
@@ -127,7 +171,7 @@ function setButtons() {
   by('folder-only').disabled = noDraft || cli || !folderOnlyOffered;
 }
 function render(next, initial = false) {
-  if (state && next.card.revision !== state.card.revision) {
+  if (state && (next.card.revision !== state.card.revision || next.provider !== state.provider)) {
     notice('review_changed');
     setButtons();
     return;
@@ -135,6 +179,14 @@ function render(next, initial = false) {
   if (state && state.folder !== next.folder) folderOnlyOffered = false;
   state = next;
   t = {...(words[state.lang] || words.en),...(desktop[state.lang] || desktop.en)};
+  const isClaude = state.provider === 'claude';
+  if (isClaude) Object.assign(t,claudeWords[state.lang] || claudeWords.en);
+  const brand = isClaude ? 'Claude Code' : 'Codex';
+  document.documentElement.dataset.reviewBrand = brand;
+  document.title = 'GooseDesk · '+brand;
+  document.querySelector('.eyebrow').textContent = 'GooseDesk / '+brand;
+  const caption = document.querySelector('.popup-caption-context');
+  if (caption) caption.textContent = brand;
   document.documentElement.lang = Object.hasOwn(words,state.lang) ? state.lang : 'en';
   document.documentElement.classList.toggle('dark',!!state.dark);
   document.querySelectorAll('[data-word]').forEach(element => element.textContent = t[element.dataset.word]);
@@ -209,7 +261,7 @@ async function prepare(folderOnly = false) {
   try {
     let prepared;
     if (isDesktop) {
-      prepared = await invoke('codex_prepare_desktop',{draft:{revision,prompt,folder_only:folderOnly}});
+      prepared = await invoke('codex_prepare_desktop',{draft:{provider:state.provider,revision,prompt,folder_only:folderOnly}});
       if (prepared?.folder_only !== folderOnly) throw 'desktop_launch_failed';
     } else {
       const choice = by('task-model').value;

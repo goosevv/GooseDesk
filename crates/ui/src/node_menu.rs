@@ -23,8 +23,15 @@ pub(crate) struct NodeMenuState {
 }
 
 pub(crate) fn focus_id(id: String) {
+    focus_id_when(id, || true);
+}
+
+pub(crate) fn focus_id_when(id: String, ready: impl FnOnce() -> bool + 'static) {
     if let Some(window) = web_sys::window() {
         let call = Closure::once_into_js(move || {
+            if !ready() {
+                return;
+            }
             if let Some(el) = web_sys::window()
                 .and_then(|w| w.document())
                 .and_then(|d| d.get_element_by_id(&id))
@@ -118,22 +125,56 @@ impl NodeMenuState {
             };
             (size(w.inner_width(), 1200), size(w.inner_height(), 800))
         });
+        let initial_trigger = trigger.clone();
         self.target.set(Some(Target {
             node,
             trigger,
             status: current.clone(),
             x: x.clamp(4, (width - 256).max(4)),
-            y: y.clamp(4, (height - 350).max(4)),
+            y: y.clamp(4, (height - 400).max(4)),
         }));
-        // Start on the checked status rather than suggesting a change.
-        focus_id(format!("node-menu-status-{current}"));
+        // Start on the checked status, but do not take focus back if the user
+        // already moved into the menu before its first animation frame.
+        if let Some(window) = web_sys::window() {
+            let call = Closure::once_into_js(move || {
+                if !self
+                    .target
+                    .try_get_untracked()
+                    .flatten()
+                    .is_some_and(|active| active.trigger == initial_trigger)
+                {
+                    return;
+                }
+                let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+                    return;
+                };
+                if document
+                    .active_element()
+                    .is_some_and(|element| element.closest(".canvas-menu").ok().flatten().is_some())
+                {
+                    return;
+                }
+                let id = format!("node-menu-status-{current}");
+                if let Some(element) = document
+                    .get_element_by_id(&id)
+                    .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+                {
+                    let _ = element.focus();
+                }
+            });
+            let _ = window.request_animation_frame(call.unchecked_ref());
+        }
     }
 
     fn close(self, restore_focus: bool) {
         let previous = self.target.get_untracked();
         self.target.set(None);
         if restore_focus && let Some(t) = previous {
-            focus_id(t.trigger);
+            focus_id_when(t.trigger, move || {
+                self.target
+                    .try_get_untracked()
+                    .is_some_and(|target| target.is_none())
+            });
         }
     }
 
@@ -268,7 +309,7 @@ pub(crate) fn NodeMenu(state: NodeMenuState) -> impl IntoView {
         {move||state.target.get().map(|target|view! {
             <div class="canvas-menu-layer" on:pointerdown=move|_|state.close(true)>
                 <div class="canvas-menu" role="menu" aria-label=move||a.s(W::CanvasActions)
-                    style=format!("left:{}px;top:{}px",target.x,target.y)
+                    style=format!("left:{}px;--node-menu-top:{}px",target.x,target.y)
                     on:pointerdown=move|e|e.stop_propagation() on:keydown=move|e|state.menu_keyboard(e)>
                     <div class="node-status-options" role="group" aria-label=move||a.s(W::Status)>
                         <div class="node-status-options-heading" aria-hidden="true">{move||a.s(W::Status)}</div>
@@ -286,7 +327,7 @@ pub(crate) fn NodeMenu(state: NodeMenuState) -> impl IntoView {
                         on:click=move|_|state.activate(Command::Comment)><Icon name="plus"/>{move||a.s(W::CanvasComment)}</button>
                     <button type="button" role="menuitem" tabindex="-1" id="canvas-menu-1"
                         on:click=move|_|state.activate(Command::Edit)><Icon name="pencil"/>{move||a.s(W::CanvasNotes)}</button>
-                    <crate::codex_desktop::CodexNodeMenu a=a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(true))/>
+                    <crate::codex_desktop::HandoffNodeMenu a=a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(true))/>
                     <button type="button" role="menuitem" tabindex="-1" class="is-danger" id="canvas-menu-2"
                         on:click=move|_|state.activate(Command::Delete)><Icon name="minus"/>{move||a.s(W::CanvasDelete)}</button>
                 </div>

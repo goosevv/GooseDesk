@@ -1,4 +1,4 @@
-use crate::{App, Icon, locale::Lang};
+use crate::{App, locale::Lang};
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -16,40 +16,106 @@ fn ipc() -> Option<(JsValue, js_sys::Function)> {
         .ok()?;
     Some((internal, invoke))
 }
+// Provider marks identify the destination only; see provider-marks/NOTICE.md.
+// The native layer owns the folder binding, task text and confirmation window.
+#[derive(Clone, Copy)]
+enum Handoff {
+    Codex,
+    Claude,
+}
+impl Handoff {
+    fn menu_id(self) -> &'static str {
+        match self {
+            Self::Codex => "node-menu-codex",
+            Self::Claude => "node-menu-claude",
+        }
+    }
+    fn command(self) -> &'static str {
+        match self {
+            Self::Codex => "codex_open_review",
+            Self::Claude => "claude_open_review",
+        }
+    }
+    fn logo(self, dark: bool) -> &'static str {
+        match self {
+            Self::Codex if dark => "/provider-marks/openai-blossom-white.svg",
+            Self::Codex => "/provider-marks/openai-blossom-black.svg",
+            Self::Claude => "/provider-marks/claude-logo.svg",
+        }
+    }
+    fn label(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Self::Codex, Lang::Ru) => "Открыть в Codex Desktop",
+            (Self::Codex, Lang::Uk) => "Відкрити в Codex Desktop",
+            (Self::Codex, Lang::En) => "Open in Codex Desktop",
+            (Self::Claude, Lang::Ru) => "Открыть в Claude Code",
+            (Self::Claude, Lang::Uk) => "Відкрити в Claude Code",
+            (Self::Claude, Lang::En) => "Open in Claude Code",
+        }
+    }
+    fn error(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Self::Codex, Lang::Ru) => {
+                "Не удалось открыть окно Codex Desktop. Закройте предыдущий просмотр, если он ещё открыт."
+            }
+            (Self::Codex, Lang::Uk) => {
+                "Не вдалося відкрити вікно Codex Desktop. Закрийте попередній перегляд, якщо він ще відкритий."
+            }
+            (Self::Codex, Lang::En) => {
+                "Could not open the Codex Desktop review. Close the previous review if it is still open."
+            }
+            (Self::Claude, Lang::Ru) => {
+                "Не удалось открыть окно Claude Code. Закройте предыдущий просмотр, если он ещё открыт."
+            }
+            (Self::Claude, Lang::Uk) => {
+                "Не вдалося відкрити вікно Claude Code. Закрийте попередній перегляд, якщо він ще відкритий."
+            }
+            (Self::Claude, Lang::En) => {
+                "Could not open the Claude Code review. Close the previous review if it is still open."
+            }
+        }
+    }
+}
+
 #[component]
-pub(crate) fn CodexNodeMenu(a: App, node_id: String, close_menu: Callback<()>) -> impl IntoView {
-    let available = ipc().is_some();
-    available.then(||view! {
-        <button id="node-menu-codex" type="button" role="menuitem" tabindex="-1" aria-haspopup="dialog"
-          disabled=move||a.preview.with(Option::is_some)
-          on:click=move |_| {
-            if a.preview.with_untracked(Option::is_some) { return; }
-            let Some((internal,invoke)) = ipc() else {return;};
-            let (project,tree)=a.ids();
-            let params=serde_json::json!({"scope":{
-                "project":project,"tree":tree,"node":node_id,
-                "lang":a.lang.get_untracked().code(),"dark":a.dark.get_untracked()
-            }});
-            let Ok(js)=js_sys::JSON::parse(&params.to_string()) else {return;};
-            close_menu.run(());
-            spawn_local(async move {
-                let result = match invoke.call2(&internal,&JsValue::from_str("codex_open_review"),&js).and_then(|v|v.dyn_into::<js_sys::Promise>()) {
-                    Ok(promise)=>JsFuture::from(promise).await,
-                    Err(error)=>Err(error),
-                };
-                if result.is_err() {
-                    let message=match a.lang.get_untracked() {
-                        Lang::Uk=>"Не вдалося відкрити вікно Codex. Закрийте попередній перегляд, якщо він ще відкритий.",
-                        Lang::En=>"Could not open the Codex review. Close the previous review if it is still open.",
-                        Lang::Ru=>"Не удалось открыть окно Codex. Закройте предыдущий просмотр, если он ещё открыт.",
-                    };
-                    a.error.set(message.into());
-                }
-            });
-          }>
-            <Icon name="git-branch"/>
-            {move||match a.lang.get(){Lang::Uk=>"Відкрити в Codex Desktop",Lang::En=>"Open in Codex Desktop",Lang::Ru=>"Открыть в Codex Desktop"}}
-        </button>
+pub(crate) fn HandoffNodeMenu(a: App, node_id: String, close_menu: Callback<()>) -> impl IntoView {
+    // Windows native runs on :4319. The browser and the :4320 macOS preview
+    // intentionally have no provider actions until they provide the bridge.
+    ipc().is_some().then(|| {
+        [Handoff::Codex, Handoff::Claude].into_iter().map(|destination| {
+            let node_id = node_id.clone();
+            view! {
+                <button id=destination.menu_id() class="handoff-menu-item" type="button" role="menuitem" tabindex="-1" aria-haspopup="dialog"
+                    disabled=move||a.preview.with(Option::is_some)
+                    on:click=move |_| {
+                        if a.preview.with_untracked(Option::is_some) { return; }
+                        let Some((internal,invoke)) = ipc() else { return; };
+                        let (project,tree)=a.ids();
+                        let params=serde_json::json!({"scope":{
+                            "project":project,"tree":tree,"node":node_id,
+                            "lang":a.lang.get_untracked().code(),"dark":a.dark.get_untracked()
+                        }});
+                        let Ok(js)=js_sys::JSON::parse(&params.to_string()) else { return; };
+                        close_menu.run(());
+                        spawn_local(async move {
+                            let result = match invoke.call2(&internal,&JsValue::from_str(destination.command()),&js)
+                                .and_then(|v|v.dyn_into::<js_sys::Promise>()) {
+                                Ok(promise)=>JsFuture::from(promise).await,
+                                Err(error)=>Err(error),
+                            };
+                            if result.is_err() {
+                                a.error.set(destination.error(a.lang.get_untracked()).into());
+                            }
+                        });
+                    }>
+                    <span class="handoff-logo" aria-hidden="true">
+                        <img src=move||destination.logo(a.dark.get()) alt="" draggable="false"
+                            class:handoff-logo-claude=matches!(destination,Handoff::Claude)/>
+                    </span>
+                    {move||destination.label(a.lang.get())}
+                </button>
+            }
+        }).collect_view()
     })
 }
 

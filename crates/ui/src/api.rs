@@ -211,7 +211,7 @@ pub enum UpdateHandoff {
 }
 
 const UPDATE_HEADER: &str = "x-goosedesk-update-window";
-fn update_token() -> Option<String> {
+pub(crate) fn update_token() -> Option<String> {
     let w = web_sys::window()?;
     js_sys::Reflect::get(
         &w,

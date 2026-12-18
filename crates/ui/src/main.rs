@@ -1,5 +1,6 @@
 mod ai_preview;
 mod api;
+mod blank_map_menu;
 mod canvas;
 mod codex_desktop;
 mod daily;
@@ -11,6 +12,7 @@ mod node_menu;
 mod project_actions;
 mod search;
 mod titlebar;
+mod tree_export;
 mod update_control;
 mod workspace_nav;
 use icons::Icon;
@@ -29,6 +31,7 @@ enum Dialog {
     Tree,
     RenameTree,
     Node,
+    MapNode,
     EditNode,
     QuickChild,
 }
@@ -393,7 +396,7 @@ impl App {
         }
     }
     fn baseline(self) {
-        if !self.begin() {
+        if self.branch_scope.get_untracked() || !self.begin() {
             return;
         }
         let (p, t) = self.ids();
@@ -502,11 +505,11 @@ impl App {
         spawn_local(async move {
             match api::undo(revision).await {
                 Ok(w) => {
-                    self.preview.set(None);
+                    self.clear_preview();
                     self.receive(w);
                     self.notify(W::Restored);
-                    if self.ai.get_untracked() && self.tab.get_untracked() != "patch" {
-                        self.export();
+                    if self.ai.get_untracked() {
+                        self.refresh_ai();
                     }
                 }
                 Err(e) => self.fail(e, W::Failed),
@@ -563,6 +566,7 @@ impl App {
             Some(Dialog::Tree) => ".tree-controls button:last-child",
             Some(Dialog::RenameTree) => ".tree-controls button:first-of-type",
             Some(Dialog::Node) => ".actions .primary",
+            Some(Dialog::MapNode) => "#map-background",
             Some(Dialog::EditNode) => ".inspector-edit",
             Some(Dialog::QuickChild) => ".quick-child-trigger",
             None => ".appbar button",
@@ -714,7 +718,7 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
         <section class="project-head">
             <div class="project-heading"><h1>{title}</h1><button class="icon-button" aria-label=move||a.s(W::RenameProject) title=move||a.s(W::RenameProject) disabled=move||a.busy.get()||a.preview.get().is_some() on:click=move|_|project_actions::open_action(a,a.project.get_untracked(),project_actions::Mode::Rename,true)><Icon name="pencil"/></button></div>
             <div class="actions">
-                <button class="secondary" aria-expanded=move||a.ai.get().to_string() disabled=move||a.tree.get().is_empty()
+                <button class="secondary" aria-expanded=move||a.ai.get().to_string() disabled=move||a.tree.get().is_empty()||a.busy.get()
                     on:click=move|_|{ if a.ai.get_untracked(){a.clear_preview();a.ai.set(false);}else{a.ai.set(true);a.refresh_ai();} }><Icon name="clipboard-copy"/>{move||a.s(W::Ai)}</button>
                 <button class="primary" disabled=move||a.tree.get().is_empty()||a.busy.get()||a.preview.get().is_some() on:click=move|_|a.open_dialog(Dialog::Node)><Icon name="plus"/>{move||a.s(W::NewNode)}</button>
             </div>
@@ -727,6 +731,7 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
             <button class="icon-button" title=move||a.s(W::NewTree) aria-label=move||a.s(W::NewTree) disabled=move||a.busy.get()||a.preview.get().is_some() on:click=move|_|a.open_dialog(Dialog::Tree)><Icon name="plus"/></button>
             </div>
             <div class="view-tabs">
+                <tree_export::TreeExport a/>
                 <button class:current=move||!a.list.get() aria-pressed=move||(!a.list.get()).to_string() on:click=move|_|a.list.set(false)><Icon name="network"/>{move||a.s(W::Map)}</button>
                 <button class:current=move||a.list.get() aria-pressed=move||a.list.get().to_string() on:click=move|_|a.list.set(true)><Icon name="list-tree"/>{move||a.s(W::List)}</button>
             </div>
@@ -746,6 +751,7 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
                             model::hide_folded(&mut tree, &folded);
                             view!{<canvas::Graph a tree parents/>}.into_any()
                         },
+                        Some(_) if !a.list.get() => view!{<blank_map_menu::EmptyMap a/>}.into_any(),
                         Some(_) => view!{<section class="empty mini"><Icon name="git-branch"/><p>{move||a.s(W::EmptyTree)}</p><button class="primary" on:click=move|_|a.open_dialog(Dialog::Node)><Icon name="plus"/>{move||a.s(W::NewNode)}</button></section>}.into_any(),
                         None => view!{<section class="empty mini"><button class="primary" on:click=move|_|a.open_dialog(Dialog::Tree)><Icon name="plus"/>{move||a.s(W::NewTree)}</button></section>}.into_any()
                     }
@@ -846,7 +852,13 @@ fn AiDrawer(a: App) -> impl IntoView {
                         <button class="primary" disabled=move||a.exported.with(|s|s.is_empty()) on:click=move|_|a.copy()><Icon name="clipboard-copy"/>{move||a.s(W::Copy)}</button>
                         <button class="secondary" disabled=move||a.exported.with(|s|s.is_empty()) on:click=move|_|a.download()><Icon name="download"/>{move||a.s(W::Download)}</button>
                     </div>
-                    <Show when=move||a.tab.get()=="changes"><button class="secondary" disabled=move||a.busy.get() on:click=move|_|a.baseline()>{move||a.s(W::Baseline)}</button></Show>
+                    <Show when=move||a.tab.get()=="changes">
+                        <Show when=move||a.branch_scope.get()>
+                            <p class="quiet">{move||a.s(W::BaselineWholeTreeOnly)}</p>
+                        </Show>
+                        <button class="secondary" disabled=move||a.busy.get()||a.branch_scope.get()
+                            on:click=move|_|a.baseline()>{move||a.s(W::Baseline)}</button>
+                    </Show>
                 }.into_any()
             }}
         </aside>
@@ -858,13 +870,14 @@ fn dialog_title(dialog: Dialog) -> W {
         Dialog::Tree => W::NewTree,
         Dialog::RenameTree => W::RenameTree,
         Dialog::Node => W::NewNode,
+        Dialog::MapNode => W::CreateMapNode,
         Dialog::EditNode => W::Edit,
         Dialog::QuickChild => W::QuickChild,
     }
 }
 fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
     event.prevent_default();
-    if a.preview.get_untracked().is_some() {
+    if a.busy.get_untracked() || a.preview.get_untracked().is_some() {
         return;
     }
     let Some(form) = event
@@ -920,10 +933,10 @@ fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
             tr.title = title;
             None
         }
-        Dialog::Node | Dialog::EditNode => {
+        Dialog::Node | Dialog::MapNode | Dialog::EditNode => {
             let Some(tr) = w.tree_mut(&p, &t) else { return };
             let parent = get("parent");
-            let id = if dialog == Dialog::Node {
+            let id = if matches!(dialog, Dialog::Node | Dialog::MapNode) {
                 model::id()
             } else {
                 n
@@ -977,7 +990,7 @@ fn DialogView(a: App) -> impl IntoView {
         let workspace=a.ws.get_untracked().unwrap_or_default();
         let current=workspace.tree(&p,&t);
         let original=current.and_then(|tr|tr.nodes.iter().find(|row|row.id==n));
-        let is_node=mode==Dialog::Node || mode==Dialog::EditNode;
+        let is_node=matches!(mode,Dialog::Node|Dialog::MapNode|Dialog::EditNode);
         let old=if mode==Dialog::EditNode{original.cloned()}else{None};
         let initial=match mode{
             Dialog::RenameTree=>current.map(|v|v.title.clone()).unwrap_or_default(),
@@ -985,7 +998,7 @@ fn DialogView(a: App) -> impl IntoView {
             _=>String::new(),
         };
         let parent=match mode{Dialog::Node=>n.clone(),Dialog::EditNode=>old.as_ref().and_then(|v|v.parent_id.clone()).unwrap_or_default(),_=>String::new()};
-        let nodes=current.map(|tr|tr.nodes.iter().filter(|row|mode==Dialog::Node||tr.can_parent(&n,&row.id)).cloned().collect::<Vec<_>>()).unwrap_or_default();
+        let nodes=current.map(|tr|tr.nodes.iter().filter(|row|matches!(mode,Dialog::Node|Dialog::MapNode)||tr.can_parent(&n,&row.id)).cloned().collect::<Vec<_>>()).unwrap_or_default();
         let kind_value=old.as_ref().map(|v|v.kind.clone()).unwrap_or_else(||if parent.is_empty(){"idea".into()}else{"task".into()});
         let status_value=old.as_ref().map(|v|v.status.clone()).unwrap_or_else(||"todo".into());
         let notes=old.as_ref().map(|v|v.notes.clone()).unwrap_or_default();

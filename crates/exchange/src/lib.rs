@@ -46,8 +46,17 @@ pub enum Operation {
     },
     Move {
         id: String,
+        // Missing is not a request to detach: only explicit JSON null is.
+        #[serde(deserialize_with = "required_nullable_parent")]
         parent_id: Option<String>,
     },
+}
+
+fn required_nullable_parent<'de, D>(value: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(value)
 }
 
 #[derive(Debug, Serialize)]
@@ -638,7 +647,7 @@ pub fn prompt_scope(
     let limit = if scope_node_id.is_some() {
         "Only this subtree is in scope. Do not move its root. No null parent_id: all additions and moves must use a parent inside this subtree."
     } else {
-        "The entire tree is in scope. A null parent_id creates or moves to a top-level root."
+        "The entire tree is in scope. Explicit null parent_id creates or moves to a top-level root. Every move must include parent_id."
     };
     Ok(format!(
         concat!(
@@ -727,6 +736,31 @@ mod tests {
                 r#"{"op":"move","id":"abc","parent_id":null,"unexpected":1}"#
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn move_requires_explicit_parent_but_accepts_null_for_the_root() {
+        assert!(serde_json::from_str::<Operation>(r#"{"op":"move","id":"demo-landing"}"#).is_err());
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"move","id":"demo-landing","parent_id":42}"#
+            )
+            .is_err()
+        );
+        let move_to_root = patch(r#"[{"op":"move","id":"demo-landing","parent_id":null}]"#);
+        let output = preview(Workspace::demo(), &move_to_root).unwrap();
+        let (_, tree) = output
+            .workspace
+            .tree("demo-launch", "demo-launch-plan")
+            .unwrap();
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .find(|n| n.id == "demo-landing")
+                .unwrap()
+                .parent_id,
+            None
         );
     }
 

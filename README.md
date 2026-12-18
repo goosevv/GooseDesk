@@ -1,103 +1,68 @@
-<p align="center">
-  <img src="apps/desktop/icons/icon.png" width="58" height="58" alt="">
-</p>
+**English** · [Русский](README.ru.md) · [Українська](README.uk.md)
 
-<h1 align="center">GooseDesk</h1>
+# <img src="apps/desktop/icons/icon.png" width="36" height="36" alt=""> GooseDesk
 
-<p align="center"><strong>Пространство для личных проектов и задач</strong></p>
-<p align="center">Разложите идею на ветки, найдите следующий шаг и проверьте правки ИИ, прежде чем они попадут в проект.</p>
+A desktop map for projects that have outgrown a checklist. Break a goal into branches, keep the next step beside the task, and review AI suggestions before they change your plan. No GooseDesk account required.
 
-<p align="center">
-  <a href="https://github.com/goosevv/GooseDesk/releases/latest"><img src="docs/media/download-windows.svg" alt="Скачать GooseDesk для Windows" width="234" height="40"></a>
-</p>
-<p align="center"><code>Windows x64</code> · <code>Rust + WebAssembly</code> · <code>Данные на устройстве</code></p>
-<p align="center"><a href="#быстрый-старт">Установка</a> · <a href="#работа-с-ии">Работа с ИИ</a> · <a href="#сборка-из-исходников">Разработка</a></p>
+**[Download for Windows x64](https://github.com/goosevv/GooseDesk/releases/latest)** · [Install](#install) · [Work with AI](#work-with-ai) · [Build from source](#build-from-source)
 
-<img src="docs/media/goosedesk-map-dark.webp" alt="GooseDesk: несколько проектов слева, ветки проекта и их статусы на тёмной карте" width="1440">
+[![Watch a walkthrough of the English GooseDesk interface](docs/media/goosedesk-demo-en.webp)](docs/media/goosedesk-demo-en.mp4)
 
-<sub>Демонстрационные данные. Светлая и тёмная темы, русский / українська / English. Шрифт Onest входит в установщик.</sub>
+[Watch the 25-second demo in English (MP4, no sound)](docs/media/goosedesk-demo-en.mp4)
 
-## Почему GooseDesk
+## From a goal to its next step
 
-| Что нужно сделать | Как это выглядит |
+| On the map | What you can do |
 | :--- | :--- |
-| Понять, над чем работать | **В работе** собирает активные задачи из всех проектов, показывает путь и следующий шаг. Нажмите на задачу, чтобы открыть её на карте. |
-| Быстро разложить идею | **Добавить подзадачу** в инспекторе: введите название и нажмите *Enter*. *Esc* отменяет ввод. Полная форма остаётся, а последнее изменение можно отменить. |
-| Вернуться к нужной ветке | *Ctrl+K* ищет проекты, деревья и узлы. Поиск раскрывает родителей найденного узла, а проект помнит последнее выделение. В браузере на macOS работает и *⌘K*. |
-| Навести порядок на карте | Перетаскивайте карточки, не меняя связи. Если новое место занято, карточка встанет рядом, а соседние останутся на месте. Колесо масштабирует карту вокруг указателя, пустую область можно двигать мышью. |
-| Сменить статус карточки | В её контекстном меню есть «В планах», «В работе», «Готово» и синее «Заморожено». Замороженные карточки не попадают в список «В работе». |
-| Управлять проектами | Правый клик по проекту слева открывает переименование и удаление. Удаление требует подтверждения, и его можно отменить. Папки и файлы на компьютере не затрагиваются. |
+| **Structure a project** | Start a tree for a goal. Give it branches for milestones, ideas or tasks, then use **Add subtask** to add the next level. Right-click empty map space to create a top-level node. Right-click projects in the sidebar to rename or delete them. Deleting a project does not delete files on disk. |
+| **Arrange the work** | Drag a card without changing its parent. If the spot is occupied, the card lands nearby. Drag empty space to pan; scroll to zoom around the pointer. |
+| **Keep the details close** | Add notes or a comment from a card’s menu. Change its status among **Planned**, **In progress**, **Done** and **Frozen**. Open the cross-project **In progress** view to find a task and jump back to its branch. |
+| **Export the map** | Choose **Export tree** to download Markdown, the full PNG, or a PNG of a rectangular area. The full image includes collapsed branches and is independent of zoom. |
+| **Find a branch** | Press **Ctrl+K** to search projects, trees and cards. Selecting a result reveals its branch, even when its parents are collapsed. |
 
-## Демо за 25 секунд
+## Install
 
-[![Смотреть короткое демо GooseDesk на демонстрационном проекте](docs/media/goosedesk-demo-cover.webp)](docs/media/goosedesk-demo.mp4)
+1. Open the [latest release](https://github.com/goosevv/GooseDesk/releases/latest) and download `GooseDesk-Setup-<version>-windows-x64.exe` under **Assets**.
+2. Run the installer. Keep the suggested location or choose a new or empty folder named `GooseDesk` on a local drive. Open **GooseDesk** from the Start menu.
+3. Explore the sample projects or create your own. The app starts in Russian; the language picker offers **English**, **Русский** and **Українська**. Choose a white and pale-blue light theme or a charcoal dark theme.
 
-[Смотреть или скачать видео (MP4, без звука)](docs/media/goosedesk-demo.mp4)
+The Windows app runs in its own window and needs [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), not an open browser tab. The Windows installer is the stable desktop download.
 
-<details>
-<summary>Предпросмотр правок в светлой теме</summary>
+**macOS preview (13+).** The native preview targets Apple silicon and Intel. It has the local map and manual AI export, but not the Windows AI app integrations or in-app updater. It is not Developer ID signed or notarized. To try it, build it on a Mac using the [preview instructions](scripts/macos/README.md).
 
-<p align="center"><img src="docs/media/goosedesk-ai-review-light.webp" alt="GooseDesk: светлый предпросмотр, сравнение прежнего и нового следующего шага и переход к карточке" width="1440"></p>
+**Updates.** Choose **Check for updates** in the app. GooseDesk checks the signed release information and only downloads and installs an update after you confirm. It keeps the install location and your projects. Versions 0.1–0.2 require one manual update; [older release channels and upgrade notes](scripts/README.md) are documented separately.
 
-</details>
+**Backups.** On Windows, close GooseDesk and copy `%LOCALAPPDATA%\GooseDesk\workspace.sqlite` to back up your projects and restore points. Card positions and window settings are stored separately. There is no account-based sync; neither the local database nor exported files are encrypted by default.
 
-## Быстрый старт
+## Work with AI
 
-1. На [странице последнего релиза](https://github.com/goosevv/GooseDesk/releases/latest) скачайте <code>GooseDesk-Setup-…-windows-x64.exe</code> и запустите установщик.
-2. Откройте **GooseDesk** из меню «Пуск». Приложение работает в своём окне; Chrome и отдельная консоль не нужны.
-3. Создайте проект в боковой панели или попробуйте жесты и поиск на примерах «Запуск сайта» и «Клуб читателей». Они добавляются только при создании базы; обновление не заменяет ваши проекты.
+**To edit the map:** Open **For AI** and choose **Entire tree** or **Selected branch**. Copy the Markdown for reference, or copy the editing prompt into your preferred AI chat and add a request, for example: *“Add a launch checklist to this branch with separate tasks for testing and release notes.”* Paste the returned JSON into GooseDesk. **Preview** shows what would change; **Apply** saves it and creates a restore point. GooseDesk rejects edits outside the chosen branch and edits based on an outdated revision. To share only what changed since a milestone, switch to **Entire tree**, set the baseline, and copy the change report later. Comments stay out of exports.
 
-Если у вас есть переносимая сборка, распакуйте весь ZIP и откройте <code>GooseDesk.exe</code>, оставив папку <code>web</code> рядом. Требуется **Windows x64** и [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Готовых нативных сборок для macOS и Linux нет.
+**To work on code in Windows:** Right-click a card and choose **Open in Codex Desktop**. Pick the local Git project folder and review the draft. The card title is the *requested* chat name; **Notes** is the task, so write the actual instructions there. GooseDesk opens an unsent draft in Codex, not an existing conversation. You press **Send** there. The CLI connection is not required for this route. If the draft is too long for a link, copy it and open the folder-only draft instead.
 
-### Обновления и данные
+**To open a card in Claude Code:** In Windows, choose **Open in Claude Code** from the card menu, check the folder and draft, and confirm. The [Code tab in Claude Desktop](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link) opens with the reviewed text. Confirm folder access and press **Send** in Claude when ready. This uses the installed desktop app, not Claude’s CLI; for a long draft, open the folder and paste the full text yourself.
 
-- При первой ручной установке выберите новую или пустую папку GooseDesk. При обновлении сохраняется то же место установки.
-- В приложении нажмите **Проверить обновления**. Совместимые новые версии скачиваются после подтверждения и устанавливаются с перезапуском без отдельного мастера. При первом переходе со старой версии мастер может появиться. С **0.1.0–0.2.0** первый переход нужно сделать вручную.
-- Версии **0.3.0–0.5.0** получают актуальный подписанный выпуск напрямую через [совместимый канал](https://github.com/goosevv/GooseDesk-downloads/releases/latest), без установки промежуточной версии. После обновления приложение проверяет основной репозиторий.
-- Проекты и точки восстановления хранятся в <code>%LOCALAPPDATA%\GooseDesk\workspace.sqlite</code>. Установщик заменяет программу, не рабочую базу. Для резервной копии закройте GooseDesk и скопируйте этот файл. Позиции карточек и настройки окна хранятся отдельно от базы.
-- При переходе с **0.1.0** сначала закройте старое окно сервера. База останется на месте, но тема, язык и последнее выделение из прежнего браузерного профиля могут не перенестись.
-- Перед возвратом с **0.6** на **0.5.1** восстановите резервную копию от старой версии: 0.5.1 не знает статус «Заморожено».
-- Аккаунт и синхронизация между устройствами не предусмотрены. Локальная база и экспорт не шифруются: не добавляйте их в Git. Исходный код и новые установщики находятся в [основном публичном репозитории](https://github.com/goosevv/GooseDesk).
+Choose the folder containing your code and its hidden `.git` directory, not the GooseDesk or Codex installation folder. For a new project, run `git init` inside the new folder before selecting it. A GitHub repository is not required.
 
-## Работа с ИИ
+**Prefer a terminal?** The optional Codex CLI integration supports the official Windows x64 npm package at version `0.179.0`. It can check the CLI connection and open a read-only terminal in the chosen project. [CLI setup, model selection and handoff limits](apps/desktop/CODEX_REVIEW.md).
 
-1. Откройте **Для ИИ**. Выберите **Всё дерево** или выделите узел и переключитесь на **Выбранную ветку**.
-2. Скопируйте Markdown для чтения или промпт для правок. Вставьте промпт в чат с ИИ и допишите внизу свой запрос обычными словами, например: «Добавь этап проверки и две подзадачи к нему».
-3. Вставьте полученный JSON и откройте **Предпросмотр**. Карта подсветит изменённые узлы. Для заметок и следующего шага видно, **что было и что станет**. Правки за пределами выбранной ветки отклоняются.
-4. Нажмите **Применить** или закройте предпросмотр без записи. Перед применением создаётся **точка восстановления** дерева или ветки, в зависимости от выбранной области. Восстановление одной ветки не откатывает остальные. Если дерево успело измениться, скопируйте новый промпт.
+## Build from source
 
-В режиме экспорта GooseDesk не вызывает ИИ-сервисы. Вы сами решаете, какой контекст копировать в чат. Текст комментариев не входит в экспорт и промпты.
-
-### Открытие задачи в Codex Desktop
-
-В контекстном меню карточки нажмите **Открыть в Codex Desktop**, выберите папку Git-проекта и проверьте текст. После подтверждения GooseDesk откроет новый чат в установленном настольном приложении Codex с папкой проекта и черновиком. Нажмите «Отправить» уже в Codex. GooseDesk не отправляет текст сам и не меняет существующие чаты. Устанавливать CLI для этого не нужно. Если текст не помещается в ссылку, его можно скопировать и открыть чат только с папкой проекта.
-
-[Ссылки для открытия чатов в Codex Desktop](https://learn.chatgpt.com/docs/app/commands#deep-links).
-
-### Отдельный режим Codex CLI
-
-1. Откройте **Настройки Codex CLI → Подключить**. Нужен официальный Codex CLI **0.179.0 (Windows x64, npm)**, он не входит в установщик. Если вход ещё не выполнен, войдите в официальном CLI командой `codex login` и повторите проверку. GooseDesk не запрашивает пароли и ключи.
-2. Щёлкните правой кнопкой по карточке и выберите режим **Codex CLI**. Укажите папку Git-проекта, проверьте текст и при необходимости выберите модель для этой задачи.
-3. После подтверждения откроется отдельное окно Codex CLI в режиме чтения. Вставьте и отправьте проверенный текст самостоятельно. Кнопка подключения не запускает задачи.
-
-[Поддерживаемая установка и ограничения](apps/desktop/CODEX_REVIEW.md).
-
-## Сборка из исходников
-
-Понадобятся стабильный Rust, Trunk и инструменты компиляции для вашей ОС. Для локального браузерного режима выполните из корня репозитория:
+The map is a Rust/Leptos interface compiled to WebAssembly. An Axum service stores projects in SQLite; the Windows desktop shell uses Tauri and WebView2. To run the development version in a browser, start from the repository root with stable Rust installed:
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install trunk --locked
-(cd crates/ui && trunk build --release --locked)
+cd crates/ui
+trunk build --release --locked
+cd ../..
 cargo run --release --locked -p goosedesk-server
 ```
 
-На Windows в PowerShell вместо команды в скобках последовательно выполните <code>Push-Location crates/ui</code>, <code>trunk build --release --locked</code> и <code>Pop-Location</code>. Откройте локальный адрес, который напечатает сервер. Для независимой тестовой базы можно задать <code>GOOSEDESK_DB_PATH</code>, для другого порта или каталога интерфейса — <code>GOOSEDESK_PORT</code> и <code>GOOSEDESK_WEB_DIR</code>. Чтобы начать с пустой базой, задайте <code>GOOSEDESK_SEED_DEMO=0</code> перед первым запуском.
+Open the local address printed by the server. Set `GOOSEDESK_DB_PATH` to use a separate database or `GOOSEDESK_SEED_DEMO=0` before the first run to start without sample projects.
 
-```sh
-cargo test --locked --workspace
-cargo test --locked --manifest-path crates/ui/Cargo.toml
-```
+[Build and test](scripts/README.md) · [Windows desktop shell](apps/desktop/README.md) · [Project structure](AGENTS.md) · [Design decisions](docs/design/decision.md)
 
-Дополнительные проверки, включая браузерные сценарии и обновление с прежней базы, описаны в [инструкциях по сборке и проверке](scripts/README.md). См. также [нативное окно Windows](apps/desktop/README.md), [решения по дизайну](docs/design/decision.md) и [карту исходников для участников проекта](AGENTS.md).
+**Bundled assets:** [Onest font license](crates/ui/fonts/OFL.txt) · [Lucide icon licenses](crates/ui/iconify-lucide-LICENSE.txt).
+
+[Provider trademark notices](crates/ui/provider-marks/NOTICE.md).

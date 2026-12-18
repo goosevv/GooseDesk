@@ -7,7 +7,7 @@ use crate::codex_job::{
     State as JobState, WorkingFolder,
 };
 use crate::codex_terminal::{self, VerifiedPackage};
-use crate::desktop_handoff::{DesktopLink, DesktopMode, Opened};
+use crate::desktop_handoff::{DesktopLink, DesktopMode, Opened, Provider};
 use goosedesk_storage::Store;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -60,6 +60,7 @@ struct History {
 }
 #[derive(Default)]
 struct Session {
+    provider: Provider,
     scope: Option<Scope>,
     confirmation: Confirmation,
 }
@@ -405,6 +406,24 @@ pub(crate) async fn codex_open_review(
     app: AppHandle,
     scope: Scope,
 ) -> Result<()> {
+    open_task_review(window, app, scope, Provider::Codex)
+}
+
+#[tauri::command]
+pub(crate) async fn claude_open_review(
+    window: WebviewWindow,
+    app: AppHandle,
+    scope: Scope,
+) -> Result<()> {
+    open_task_review(window, app, scope, Provider::Claude)
+}
+
+fn open_task_review(
+    window: WebviewWindow,
+    app: AppHandle,
+    scope: Scope,
+    provider: Provider,
+) -> Result<()> {
     if window.label() != "goosedesk" || window.url().map_or(true, |url| url.as_str() != MAP) {
         return Err("origin_denied");
     }
@@ -416,18 +435,22 @@ pub(crate) async fn codex_open_review(
             let _ = app
                 .get_webview_window(REVIEW)
                 .and_then(|w| w.set_focus().ok());
-            return if open == &scope {
+            return if open == &scope && session.provider == provider {
                 Ok(())
             } else {
                 Err("review_open")
             };
         }
         snapshot(&scope)?;
+        session.provider = provider;
         session.scope = Some(scope);
         session.confirmation.invalidate();
     }
     let candidate = WebviewWindowBuilder::new(&app, REVIEW, WebviewUrl::App("codex.html".into()))
-        .title("GooseDesk · Codex")
+        .title(match provider {
+            Provider::Codex => "GooseDesk · Codex",
+            Provider::Claude => "GooseDesk · Claude Code",
+        })
         .decorations(false)
         .shadow(true)
         .theme(Some(popup_theme(dark)))
@@ -467,6 +490,7 @@ pub(crate) async fn codex_open_review(
 
 #[derive(Serialize)]
 pub(crate) struct Review {
+    provider: Provider,
     card: Card,
     lang: String,
     dark: bool,
@@ -490,10 +514,29 @@ struct ResumeOption {
     model: Option<ModelId>,
 }
 
-fn view_state(scope: &Scope, native: &Native) -> Result<Review> {
+fn view_state(scope: &Scope, native: &Native, provider: Provider) -> Result<Review> {
     let data = history()?;
     let folder = data.folders.get(&scope.project);
     let current = folder.and_then(|f| identify_folder(&f.path).ok().filter(|checked| checked == f));
+    if provider == Provider::Claude {
+        return Ok(Review {
+            provider,
+            card: snapshot(scope)?,
+            lang: scope.lang.clone(),
+            dark: scope.dark,
+            folder: folder.map(|f| f.path.to_string_lossy().into_owned()),
+            folder_invalid: folder.is_some() && current.is_none(),
+            previous: Vec::new(),
+            models: Vec::new(),
+            default_model: None,
+            run_enabled: false,
+            cli: None,
+            cli_version: "",
+            busy: native.active.lock().map_err(|_| "unavailable")?.is_some(),
+            recent: None,
+            active_for_card: false,
+        });
+    }
     let recent = data
         .records
         .iter()
@@ -536,6 +579,7 @@ fn view_state(scope: &Scope, native: &Native) -> Result<Review> {
         }
     });
     Ok(Review {
+        provider,
         card: snapshot(scope)?,
         lang: scope.lang.clone(),
         dark: scope.dark,
@@ -556,9 +600,11 @@ fn view_state(scope: &Scope, native: &Native) -> Result<Review> {
 #[tauri::command]
 pub(crate) fn codex_review(window: WebviewWindow, native: State<'_, Native>) -> Result<Review> {
     review(&window)?;
+    let session = native.lock()?;
     view_state(
-        native.lock()?.scope.as_ref().ok_or("missing_card")?,
+        session.scope.as_ref().ok_or("missing_card")?,
         &native,
+        session.provider,
     )
 }
 
@@ -581,17 +627,20 @@ pub(crate) async fn codex_pick_folder(
         }
     }
     let _reset = Reset(&native.choosing);
-    let scope = {
+    let (scope, provider) = {
         let mut session = native.lock()?;
         session.confirmation.invalidate();
-        session.scope.clone().ok_or("missing_card")?
+        (
+            session.scope.clone().ok_or("missing_card")?,
+            session.provider,
+        )
     };
     let selected = pick(&window, &scope.lang, false)
         .await?
         .map(|folder| identify_folder(&folder))
         .transpose()?;
     let session = native.lock()?;
-    if session.scope.as_ref() != Some(&scope) {
+    if session.scope.as_ref() != Some(&scope) || session.provider != provider {
         return Err("review_changed");
     }
     if let Some(folder) = selected {
@@ -602,7 +651,7 @@ pub(crate) async fn codex_pick_folder(
         local.folders.insert(scope.project.clone(), folder);
         save_history(&local)?;
     }
-    view_state(&scope, &native)
+    view_state(&scope, &native, session.provider)
 }
 
 async fn pick(window: &WebviewWindow, lang: &str, cli: bool) -> Result<Option<PathBuf>> {
@@ -638,6 +687,9 @@ pub(crate) async fn codex_pick_cli(
     native: State<'_, Native>,
 ) -> Result<Review> {
     review(&window)?;
+    if native.lock()?.provider != Provider::Codex {
+        return Err("origin_denied");
+    }
     if native.checking.lock().map_err(|_| "unavailable")?.is_some()
         || native.choosing.swap(true, Ordering::AcqRel)
     {
@@ -662,7 +714,7 @@ pub(crate) async fn codex_pick_cli(
         }
         *native.package.lock().map_err(|_| "unavailable")? = Some(Arc::new(package));
     }
-    view_state(&scope, &native)
+    view_state(&scope, &native, Provider::Codex)
 }
 
 // Only IDs in this invocation's verified catalog may reach the CLI argv.
@@ -685,6 +737,9 @@ pub(crate) fn codex_set_default_model(
 ) -> Result<Review> {
     review(&window)?;
     let mut session = native.lock()?;
+    if session.provider != Provider::Codex {
+        return Err("origin_denied");
+    }
     if native.active.lock().map_err(|_| "unavailable")?.is_some()
         || native.choosing.load(Ordering::Acquire)
     {
@@ -698,7 +753,7 @@ pub(crate) fn codex_set_default_model(
         local.default_model = model;
         save_history(&local)?;
     }
-    view_state(&scope, &native)
+    view_state(&scope, &native, Provider::Codex)
 }
 
 #[derive(Deserialize)]
@@ -726,6 +781,9 @@ pub(crate) fn codex_prepare(
 ) -> Result<ReviewedTask> {
     review(&window)?;
     let mut session = native.lock()?;
+    if session.provider != Provider::Codex {
+        return Err("origin_denied");
+    }
     session.confirmation.invalidate();
     let scope = session.scope.clone().ok_or("missing_card")?;
     if snapshot(&scope)?.revision != draft.revision {
@@ -786,6 +844,7 @@ pub(crate) fn codex_prepare(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DesktopDraft {
+    provider: Provider, // Assert what was displayed; never select the destination from IPC.
     revision: u64,
     prompt: String,
     #[serde(default)]
@@ -808,6 +867,9 @@ pub(crate) fn codex_prepare_desktop(
     review(&window)?;
     let mut session = native.lock()?;
     session.confirmation.invalidate();
+    if draft.provider != session.provider {
+        return Err("review_changed");
+    }
     if native.choosing.load(Ordering::Acquire) {
         return Err("busy");
     }
@@ -824,11 +886,7 @@ pub(crate) fn codex_prepare_desktop(
     if &lease.binding != folder {
         return Err("review_changed");
     }
-    let mode = if draft.folder_only {
-        DesktopMode::FolderOnly
-    } else {
-        DesktopMode::Draft
-    };
+    let mode = DesktopMode::for_provider(session.provider, draft.folder_only);
     // Check the full encoded length before asking to authorize this exact action.
     DesktopLink::new(&lease.binding.path, &draft.prompt, mode)?;
     let ticket = uuid::Uuid::new_v4().to_string();
@@ -876,6 +934,7 @@ pub(crate) fn codex_start_desktop(
         if &lease.binding != folder {
             return Err("review_changed");
         }
+        let provider = session.provider;
         let link = DesktopLink::take_approved(
             &mut session.confirmation,
             &ticket,
@@ -883,6 +942,7 @@ pub(crate) fn codex_start_desktop(
             card.revision,
             &lease.binding,
             Instant::now(),
+            provider,
         )?;
         let owner = window.hwnd().map_err(|_| "desktop_launch_failed")?.0;
         // The opened directory stays pinned during OS dispatch.
@@ -937,6 +997,9 @@ fn codex_start_background(
 ) -> Result<()> {
     review(&window)?;
     let mut session = native.lock()?;
+    if session.provider != Provider::Codex {
+        return Err("origin_denied");
+    }
     let scope = session.scope.clone().ok_or("missing_card")?;
     let card = snapshot(&scope)?;
     let mut local = history()?;
@@ -1025,6 +1088,9 @@ pub(crate) fn codex_start(
         return Err("runner_unavailable");
     }
     let mut session = native.lock()?;
+    if session.provider != Provider::Codex {
+        return Err("origin_denied");
+    }
     if native.choosing.load(Ordering::Acquire) {
         return Err("busy");
     }
@@ -1103,6 +1169,9 @@ pub(crate) fn codex_cancel(
     review(&window)?;
     let mut session = native.lock()?;
     session.confirmation.invalidate();
+    if job && session.provider != Provider::Codex {
+        return Err("origin_denied");
+    }
     if job {
         let slot = native.active.lock().map_err(|_| "unavailable")?;
         if let Some(running) = slot.as_ref().filter(|a| {

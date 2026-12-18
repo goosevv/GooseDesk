@@ -81,7 +81,21 @@ async function listening(){
     assert.ok((await page.locator(".exported").textContent()).includes("demo-launch-plan"));
     await page.getByRole("button",{name:"Вставить правки",exact:true}).click();
     await page.getByLabel("Вставьте JSON, который вернул ИИ").fill(JSON.stringify({base_revision:revision,project_id:"demo-launch",tree_id:"demo-launch-plan",operations:[{op:"update",id:"qa-landing-mobile",title:"QA: мобильный вариант",status:"doing"}]},null,2));
+    let releasePreview;
+    const holdPreview=new Promise(resolve=>{releasePreview=resolve;});
+    let sawPreview;
+    const startedPreview=new Promise(resolve=>{sawPreview=resolve;});
+    await page.route("**/api/patch/preview",async route=>{
+      sawPreview();
+      await holdPreview;
+      await route.continue();
+    },{times:1});
     await page.getByRole("button",{name:"Предпросмотр",exact:true}).click();
+    await startedPreview;
+    assert.equal(await page.getByRole("button",{name:"Для ИИ",exact:true}).isDisabled(),true);
+    assert.equal(await page.getByRole("button",{name:"Закрыть",exact:true}).isDisabled(),true);
+    assert.equal(await page.locator(".preview-banner").count(),0);
+    releasePreview();
     await page.getByText("Это предпросмотр. Правки ещё не сохранены",{exact:false}).waitFor();
     assert.ok((await page.locator(".node.affected").textContent()).includes("QA: мобильный вариант"));
     assert.equal((await W()).revision,revision);
@@ -105,6 +119,13 @@ async function listening(){
     console.log("prompt, visible non-mutating preview, apply and undo passed");
     await page.locator(".node").filter({hasText:"Собрать лендинг"}).click();
     const scope=page.getByRole("combobox",{name:"Область экспорта и правок",exact:true});
+    await scope.selectOption("branch");
+    await page.getByRole("button",{name:"Изменения",exact:true}).click();
+    const baseline=page.getByRole("button",{name:"Отметить точку отсчёта для всего дерева",exact:true});
+    assert.equal(await baseline.isDisabled(),true);
+    await page.getByText(/Точка отсчёта общая для дерева/).waitFor();
+    await scope.selectOption("whole");
+    assert.equal(await baseline.isDisabled(),false);
     await scope.selectOption("branch");
     await page.getByRole("button",{name:"Промпт",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector(".exported")?.textContent.includes("scope_node_id"));
@@ -130,7 +151,12 @@ async function listening(){
     await page.getByRole("button",{name:"Восстановить",exact:true}).click();
     await page.waitForFunction(()=>!document.querySelector(".preview-banner"));
     assert.equal((await W()).projects[0].trees[0].nodes.find(x=>x.id==="qa-landing-mobile").status,"todo");
-    console.log("branch export, mismatch block, pinned patch scope, non-mutating checkpoint preview and restore passed");
+    const undo=page.getByRole("button",{name:"Отменить действие",exact:true});
+    await page.waitForFunction(()=>document.querySelector(".checkpoint") && !document.querySelector(".preview-banner"));
+    const freshCheckpoints=page.waitForResponse(res=>new URL(res.url()).pathname==="/api/checkpoints" && res.ok());
+    await undo.click();
+    await freshCheckpoints;
+    console.log("branch export and baseline scope, late preview guard, checkpoint restore and refresh after undo passed");
 
     await page.getByRole("button",{name:"Закрыть",exact:true}).click();
     await page.getByRole("button",{name:"Новая ветка",exact:true}).click();

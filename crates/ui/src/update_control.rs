@@ -55,6 +55,12 @@ pub(super) fn UpdateControl(a: App) -> impl IntoView {
         });
     };
     let refresh_status = move |initial: bool| {
+        // Browser and macOS preview have no native updater. Avoid probing a
+        // non-existent endpoint (and surfacing a 404) on every launch.
+        if api::update_token().is_none() {
+            state.set(State::Browser);
+            return;
+        }
         state.set(State::Loading);
         spawn_local(async move {
             state.set(match api::update_status().await {
