@@ -188,6 +188,14 @@ pub async fn checkpoint_restore(
 #[derive(Deserialize)]
 pub struct UpdateStatus {
     pub current_version: String,
+    #[serde(default)]
+    pub previous_result: Option<UpdateNotice>,
+}
+#[derive(Deserialize)]
+#[serde(tag = "status", content = "version", rename_all = "snake_case")]
+pub enum UpdateNotice {
+    Updated(String),
+    Failed(String),
 }
 #[derive(Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -195,18 +203,41 @@ pub enum UpdateCheck {
     Current { current_version: String },
     Ready { version: String, token: String },
 }
-pub async fn update_status() -> Result<UpdateStatus, Error> {
-    decode(
-        Request::get("/api/update/status")
-            .send()
-            .await
-            .map_err(net)?,
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum UpdateHandoff {
+    Starting,
+    Committing,
+}
+
+const UPDATE_HEADER: &str = "x-goosedesk-update-window";
+fn update_token() -> Option<String> {
+    let w = web_sys::window()?;
+    js_sys::Reflect::get(
+        &w,
+        &wasm_bindgen::JsValue::from_str("__GOOSEDESK_UPDATE_TOKEN"),
     )
-    .await
+    .ok()
+    .and_then(|token| token.as_string())
+}
+pub async fn update_status() -> Result<UpdateStatus, Error> {
+    let request = Request::get("/api/update/status");
+    let request = if let Some(token) = update_token() {
+        request.header(UPDATE_HEADER, &token)
+    } else {
+        request
+    };
+    decode(request.send().await.map_err(net)?).await
 }
 pub async fn update_check() -> Result<UpdateCheck, Error> {
+    let request = Request::post("/api/update/check");
+    let request = if let Some(token) = update_token() {
+        request.header(UPDATE_HEADER, &token)
+    } else {
+        request
+    };
     decode(
-        Request::post("/api/update/check")
+        request
             .json(&serde_json::json!({}))
             .map_err(net)?
             .send()
@@ -215,9 +246,15 @@ pub async fn update_check() -> Result<UpdateCheck, Error> {
     )
     .await
 }
-pub async fn update_install(version: &str, token: &str) -> Result<(), Error> {
-    checked(
-        Request::post("/api/update/install")
+pub async fn update_install(version: &str, token: &str) -> Result<UpdateHandoff, Error> {
+    let request = Request::post("/api/update/install");
+    let request = if let Some(token) = update_token() {
+        request.header(UPDATE_HEADER, &token)
+    } else {
+        request
+    };
+    decode(
+        request
             .json(&serde_json::json!({"version":version,"token":token}))
             .map_err(net)?
             .send()
@@ -225,7 +262,6 @@ pub async fn update_install(version: &str, token: &str) -> Result<(), Error> {
             .map_err(net)?,
     )
     .await
-    .map(|_| ())
 }
 
 #[derive(Deserialize)]

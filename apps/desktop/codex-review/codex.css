@@ -36,3 +36,16 @@ dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:
 .review-actions{display:flex;gap:8px;flex-wrap:wrap}
 .handoff{margin-top:1rem;padding:1rem;border:1px solid var(--line);border-radius:9px;background:var(--card)}
 .handoff textarea{min-height:78px}
+
+/* Keyboard-native, segmented selector for the two opening destinations. */
+.target-picker{border:0;margin:0 0 .9rem;padding:0;min-width:0}
+.target-picker legend{font-size:.91rem;font-weight:650;margin-bottom:.33rem;padding:0}
+.target-options{display:flex;flex-wrap:wrap;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px;background:var(--card);width:fit-content}
+.target-options label{position:relative;margin:0;cursor:pointer}
+.target-options input{position:absolute;inline-size:1px;block-size:1px;opacity:0}
+.target-options span{display:block;padding:.4rem .65rem;border-radius:5px;font-weight:550}
+.target-options input:checked+span{background:var(--accent);color:var(--bg)}
+.target-options input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+.target-options input:disabled+span{opacity:.6;cursor:default}
+#confirm-folder,#handoff-details{overflow-wrap:anywhere}
+.actions{flex-wrap:wrap}

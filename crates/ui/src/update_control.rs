@@ -14,6 +14,9 @@ enum State {
     Offer { version: String, token: String },
     Installing(String),
     Starting,
+    Committing,
+    Updated(String),
+    Interrupted(String),
     Failed { native: bool, detail: String },
 }
 
@@ -25,7 +28,7 @@ pub(super) fn UpdateControl(a: App) -> impl IntoView {
         state.with(|s| {
             matches!(
                 s,
-                State::Checking(_) | State::Installing(_) | State::Starting
+                State::Checking(_) | State::Installing(_) | State::Starting | State::Committing
             )
         })
     };
@@ -51,20 +54,35 @@ pub(super) fn UpdateControl(a: App) -> impl IntoView {
             focus_after_render(".update-dialog #update-next");
         });
     };
-    let refresh_status = move || {
+    let refresh_status = move |initial: bool| {
         state.set(State::Loading);
         spawn_local(async move {
             state.set(match api::update_status().await {
-                Ok(status) => State::Idle(status.current_version),
+                Ok(status) => match status.previous_result {
+                    Some(api::UpdateNotice::Updated(version)) => {
+                        opened.set(true);
+                        State::Updated(version)
+                    }
+                    Some(api::UpdateNotice::Failed(version)) => {
+                        opened.set(true);
+                        State::Interrupted(version)
+                    }
+                    None => State::Idle(status.current_version),
+                },
                 Err(e) if e.status == Some(404) || e.status == Some(405) => State::Browser,
                 Err(e) => State::Failed {
                     native: false,
                     detail: e.detail,
                 },
             });
-            focus_after_render(".update-dialog #update-next");
+            if !initial || opened.get_untracked() {
+                focus_after_render(".update-dialog #update-next");
+            }
         });
     };
+    // Local status only, no release check or remote fetch. Delivers a terminal
+    // receipt after restarting in the installed payload.
+    Effect::new(move || refresh_status(true));
     let quit_blocked = move || {
         a.busy.get()
             || a.dialog.get().is_some()
@@ -81,7 +99,8 @@ pub(super) fn UpdateControl(a: App) -> impl IntoView {
         state.set(State::Installing(version.clone()));
         spawn_local(async move {
             state.set(match api::update_install(&version, &token).await {
-                Ok(()) => State::Starting,
+                Ok(api::UpdateHandoff::Starting) => State::Starting,
+                Ok(api::UpdateHandoff::Committing) => State::Committing,
                 Err(e) => State::Failed {
                     native: true,
                     detail: e.detail,
@@ -94,14 +113,17 @@ pub(super) fn UpdateControl(a: App) -> impl IntoView {
             return;
         }
         opened.set(false);
+        if state.with_untracked(|s| matches!(s, State::Updated(_) | State::Interrupted(_))) {
+            refresh_status(false);
+        }
         focus_after_render("#goosedesk-update-trigger");
     };
     view! {
         <button class="update-link" type="button" id="goosedesk-update-trigger" title=move||a.s(W::UpdateHelp)
             aria-haspopup="dialog" on:click=move|_|{
                 opened.set(true);
-                if state.with_untracked(|s|matches!(s,State::Loading|State::Failed{native:false,..})) {
-                    refresh_status();
+                if state.with_untracked(|s|matches!(s,State::Failed{native:false,..})) {
+                    refresh_status(false);
                 }
                 focus_after_render(".update-dialog #update-close");
             }><Icon name="download"/><span>{move||a.s(W::Update)}</span><small>{concat!("v",env!("CARGO_PKG_VERSION"))}</small></button>
@@ -131,9 +153,14 @@ pub(super) fn UpdateControl(a: App) -> impl IntoView {
                                 <button type="button" id="update-next" class="primary" disabled=quit_blocked on:click=move|_|install()>{move||a.s(W::UpdateInstall)}</button>}.into_any(),
                             State::Installing(version)=>view!{<p>{move||a.s(W::UpdateInstalling)}" "{version}"…"</p>}.into_any(),
                             State::Starting=>view!{<p>{move||a.s(W::UpdateStarting)}</p>}.into_any(),
+                            State::Committing=>view!{<p>{move||a.s(W::UpdateCommitting)}</p>}.into_any(),
+                            State::Updated(version)=>view!{<p>{move||a.s(W::UpdateCompleted)}" "{version}</p>
+                                <button type="button" id="update-next" class="secondary" on:click=move|_|close()>{move||a.s(W::Close)}</button>}.into_any(),
+                            State::Interrupted(version)=>view!{<p class="update-error">{move||a.s(W::UpdateRestartFailed)}" "{version}</p>
+                                <button type="button" id="update-next" class="secondary" on:click=move|_|check()>{move||a.s(W::Retry)}</button>}.into_any(),
                             State::Failed{native,detail}=>view!{<p class="update-error">{move||a.s(W::UpdateFailed)}</p>
                                 {(!detail.is_empty()).then(||view!{<p class="quiet">{detail}</p>})}
-                                <button type="button" id="update-next" class="secondary" on:click=move|_|if native{check();}else{refresh_status();}>{move||a.s(W::Retry)}</button>}.into_any(),
+                                <button type="button" id="update-next" class="secondary" on:click=move|_|if native{check();}else{refresh_status(false);}>{move||a.s(W::Retry)}</button>}.into_any(),
                         }}
                     </div>
                 </section>

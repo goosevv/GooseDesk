@@ -30,6 +30,8 @@ The owner selected Atlas with the Editor export panel, light and dark themes, an
 - Import is a data operation, not execution: allowlisted edits only, schema and revision validation, no file or network commands. Preview changes without writing, apply only after the user confirms, and commit atomically with a revision-fenced undo path. Before AI changes, save a limited number of branch or tree checkpoints.
 - Never commit personal SQLite databases, exports, secrets, credentials, or private logs, including in a private repository. Local SQLite is not encrypted by default. No background calls to external AI or GitHub. Only on explicit actions, the native updater consults the main public GooseDesk release channel (0.5.1 or newer), verifies signed metadata, then downloads and launches the verified package after user confirmation. Never publish the signing private key or project data. While supporting updates from 0.3.0–0.5.0, keep the legacy repository Latest on the same stable release as the primary channel with identical signed assets, without mirroring application source. Verify both with scripts/verify-release-channels.py. Installed data must survive upgrades and uninstall.
 
+- Windows task handoff defaults to a new unsent Codex Desktop draft via the documented local URI; CLI is separate. Keep draft confirmation inside the trusted bundled review window. Do not read existing chat files, submit from GooseDesk or auto-fallback to a different app.
+
 ## Before calling a change done
 
 - Run the applicable Rust format, lint and test commands on actual code. Record what you ran, not only commands you intend to run.

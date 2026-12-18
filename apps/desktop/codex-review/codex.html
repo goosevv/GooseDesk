@@ -12,37 +12,47 @@
     <header><span class="eyebrow">GooseDesk / Codex</span><h1 data-word="heading">Prepare a Codex task</h1><p id="breadcrumb"></p></header>
     <p id="error" role="alert" hidden></p>
     <section id="form" hidden>
+      <fieldset class="target-picker">
+        <legend data-word="openIn">Open in</legend>
+        <div class="target-options">
+          <label><input type="radio" name="codex-target" value="desktop" checked><span>Codex Desktop</span></label>
+          <label><input type="radio" name="codex-target" value="cli"><span>Codex CLI</span></label>
+        </div>
+      </fieldset>
       <div class="folder">
         <div><label data-word="folder" for="project-folder">Git project folder</label><output id="project-folder">—</output></div>
         <button type="button" id="pick" data-word="pick">Choose folder</button>
       </div>
+      <div id="cli-options" hidden>
       <div class="folder">
         <div><label data-word="cli" for="verified-cli">Verified Codex CLI</label><output id="verified-cli">—</output></div>
         <button type="button" id="refresh-cli" data-word="refreshCli">Recheck connection</button>
       </div>
-      <p class="muted" id="lock"></p>
       <label data-word="model" for="task-model">Model for this task</label>
       <select id="task-model" aria-describedby="model-hint"></select>
       <p class="muted" id="model-hint"></p>
+      </div>
+      <p class="muted" id="lock"></p>
       <label data-word="prompt" for="prompt">Exact task prompt</label>
       <textarea id="prompt" rows="7" maxlength="24576" spellcheck="false"></textarea>
       <p class="muted" data-word="privacy">When you submit the task, Codex may send this text and repository context to its provider.</p>
       <div class="review-actions">
         <button type="button" id="select-draft" data-word="select">Select prompt for copying</button>
+        <button type="button" id="folder-only" data-word="folderOnly" hidden disabled>Review opening without prompt</button>
         <button type="button" id="approve" class="primary" data-word="approve" disabled>Review before opening Codex</button>
       </div>
     </section>
-    <dialog id="confirmation">
-      <h2 data-word="confirmTitle">Open Codex in this folder?</h2>
+    <dialog id="confirmation" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">Open Codex in this folder?</h2>
       <p id="confirm-folder"></p>
       <p id="confirm-model"></p>
-      <p class="muted" data-word="permission">This opens a separate read-only terminal. Nothing is submitted automatically.</p>
+      <p class="muted" id="confirm-permission"></p>
       <pre id="confirm-prompt"></pre>
-      <div class="actions"><button type="button" id="cancel" autofocus data-word="cancel">Cancel</button><button type="button" id="start" class="primary" data-word="start">Confirm and open terminal</button></div>
+      <div class="actions"><button type="button" id="cancel" autofocus data-word="cancel">Cancel</button><button type="button" id="start" class="primary">Confirm and open</button></div>
     </dialog>
     <section id="handoff" class="handoff" hidden>
-      <h2 id="handoff-title" data-word="handoffTitle">Codex terminal opened</h2>
-      <p data-word="manual">Copy the reviewed prompt, paste it into Codex and send it yourself. Codex controls its own approvals.</p>
+      <h2 id="handoff-title"></h2>
+      <p id="handoff-details"></p>
       <label for="reviewed-prompt" data-word="reviewed">Reviewed prompt</label>
       <textarea id="reviewed-prompt" rows="4" readonly spellcheck="false"></textarea>
       <button type="button" id="select-reviewed" data-word="select">Select prompt for copying</button>

@@ -13,9 +13,13 @@ mod codex_native;
 #[cfg(windows)]
 mod codex_terminal;
 #[cfg(any(target_os = "windows", test))]
+mod desktop_handoff;
+#[cfg(any(target_os = "windows", test))]
 mod nav;
 #[cfg(target_os = "windows")]
 mod update;
+#[cfg(any(target_os = "windows", test))]
+mod update_journal;
 #[cfg(any(target_os = "windows", test))]
 mod update_verify;
 #[cfg(any(target_os = "windows", test))]

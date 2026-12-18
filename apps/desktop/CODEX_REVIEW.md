@@ -1,4 +1,10 @@
-# Local Codex connection and task handoff
+# Codex Desktop draft and optional CLI handoff
+
+The primary path opens a **new local chat draft** in the installed ChatGPT/Codex Desktop app after the user reviews the exact prompt, binds a local Git root and separately confirms. GooseDesk uses the [official Codex deep link](https://learn.chatgpt.com/docs/app/commands#deep-links) with only the absolute folder and the reviewed composer text. The Windows protocol handler receives it; GooseDesk does not send the prompt, start an agent turn, control a model, or reuse an existing chat. Desktop does not require the CLI or its Settings connection.
+
+The encoded URI is capped at 2,048 bytes. If the prompt will not fit, a second explicitly confirmed **folder-only** action opens a new draft in the same Git root without any prompt text. The user can copy the full prompt separately. Neither option truncates, logs or stores the URI. Do not put credentials in the composer: it is handed to the receiving Desktop client through Windows, not a secret transport. A successful result confirms Windows accepted the URI, not that an installed client rendered the composer or submitted anything.
+
+## Optional CLI connection and handoff
 
 GooseDesk connects to the [official Codex CLI 0.179.0 Windows x64 npm package](https://www.npmjs.com/package/@openai/codex/v/0.179.0). This first supported path is not the Codex Desktop app, a hosted API account, or an arbitrary executable selected from PATH. Use **Settings → Codex → Connect**. The picker, when needed, accepts the x64 package's vendor root and keeps its bin, codex-resources and codex-path relative layout. GooseDesk does not download or install it.
 

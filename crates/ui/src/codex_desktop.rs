@@ -20,7 +20,7 @@ fn ipc() -> Option<(JsValue, js_sys::Function)> {
 pub(crate) fn CodexNodeMenu(a: App, node_id: String, close_menu: Callback<()>) -> impl IntoView {
     let available = ipc().is_some();
     available.then(||view! {
-        <button id="node-menu-codex" type="button" role="menuitem" tabindex="-1"
+        <button id="node-menu-codex" type="button" role="menuitem" tabindex="-1" aria-haspopup="dialog"
           disabled=move||a.preview.with(Option::is_some)
           on:click=move |_| {
             if a.preview.with_untracked(Option::is_some) { return; }
@@ -48,7 +48,7 @@ pub(crate) fn CodexNodeMenu(a: App, node_id: String, close_menu: Callback<()>) -
             });
           }>
             <Icon name="git-branch"/>
-            {move||match a.lang.get(){Lang::Uk=>"Доручити Codex",Lang::En=>"Delegate to Codex",Lang::Ru=>"Поручить Codex"}}
+            {move||match a.lang.get(){Lang::Uk=>"Відкрити в Codex Desktop",Lang::En=>"Open in Codex Desktop",Lang::Ru=>"Открыть в Codex Desktop"}}
         </button>
     })
 }
@@ -57,9 +57,9 @@ pub(crate) fn CodexNodeMenu(a: App, node_id: String, close_menu: Callback<()>) -
 #[component]
 pub(crate) fn CodexSettingsButton(a: App) -> impl IntoView {
     let label = move || match a.lang.get() {
-        Lang::Ru => "Настройки Codex",
-        Lang::Uk => "Налаштування Codex",
-        Lang::En => "Codex settings",
+        Lang::Ru => "Настройки Codex CLI",
+        Lang::Uk => "Налаштування Codex CLI",
+        Lang::En => "Codex CLI settings",
     };
     ipc().is_some().then(|| view! {
         <button class="icon-button" id="goosedesk-codex-settings" type="button"
@@ -81,6 +81,11 @@ pub(crate) fn CodexSettingsButton(a: App) -> impl IntoView {
                         }.into());
                     }
                 });
-            }><Icon name="settings-2"/></button>
+            }>
+                <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>
+                </svg>
+        </button>
     })
 }

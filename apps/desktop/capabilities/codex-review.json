@@ -3,5 +3,5 @@
   "description": "Codex review is on its own bundled origin. No external navigation or generic shell.",
   "local": true,
   "webviews": ["codex-review"],
-  "permissions": ["allow-codex-review", "allow-codex-pick-folder", "allow-codex-prepare", "allow-codex-start", "allow-codex-cancel"]
+  "permissions": ["allow-codex-review", "allow-codex-pick-folder", "allow-codex-prepare", "allow-codex-start", "allow-codex-prepare-desktop", "allow-codex-start-desktop", "allow-codex-cancel"]
 }

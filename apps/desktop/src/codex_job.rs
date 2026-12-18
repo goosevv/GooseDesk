@@ -1,4 +1,5 @@
 //! Native task protocol. Never register these operations as HTTP routes.
+use crate::desktop_handoff::DesktopMode;
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
@@ -131,8 +132,13 @@ pub(crate) struct Prepared {
     pub model: Option<ModelId>,
 }
 
+#[derive(Clone, Copy)]
+enum Purpose {
+    Cli,
+    Desktop(DesktopMode),
+}
 #[derive(Default)]
-pub(crate) struct Confirmation(Option<(String, Instant, Prepared)>);
+pub(crate) struct Confirmation(Option<(String, Instant, Prepared, Purpose)>);
 
 impl Confirmation {
     pub fn invalidate(&mut self) {
@@ -145,13 +151,35 @@ impl Confirmation {
         request: Prepared,
         now: Instant,
     ) -> Result<(), &'static str> {
+        self.issue_for(token, request, now, Purpose::Cli)
+    }
+
+    pub fn issue_desktop(
+        &mut self,
+        token: String,
+        request: Prepared,
+        now: Instant,
+        mode: DesktopMode,
+    ) -> Result<(), &'static str> {
+        self.issue_for(token, request, now, Purpose::Desktop(mode))
+    }
+
+    fn issue_for(
+        &mut self,
+        token: String,
+        request: Prepared,
+        now: Instant,
+        purpose: Purpose,
+    ) -> Result<(), &'static str> {
         self.invalidate();
         if !safe_prompt(&request.prompt)
             || request.resume.as_deref().is_some_and(|id| !session_id(id))
+            || (matches!(purpose, Purpose::Desktop(_))
+                && (request.resume.is_some() || request.model.is_some()))
         {
             return Err("invalid_input");
         }
-        self.0 = Some((token, now, request));
+        self.0 = Some((token, now, request, purpose));
         Ok(())
     }
 
@@ -163,7 +191,36 @@ impl Confirmation {
         folder: &WorkingFolder,
         now: Instant,
     ) -> Result<Prepared, &'static str> {
-        let (expected, armed_at, request) = self.0.take().ok_or("confirmation_required")?;
+        match self.consume(token, scope, revision, folder, now)? {
+            (request, Purpose::Cli) => Ok(request),
+            _ => Err("review_changed"),
+        }
+    }
+
+    pub fn take_desktop(
+        &mut self,
+        token: &str,
+        scope: &Scope,
+        revision: u64,
+        folder: &WorkingFolder,
+        now: Instant,
+    ) -> Result<(Prepared, DesktopMode), &'static str> {
+        match self.consume(token, scope, revision, folder, now)? {
+            (request, Purpose::Desktop(mode)) => Ok((request, mode)),
+            _ => Err("review_changed"),
+        }
+    }
+
+    fn consume(
+        &mut self,
+        token: &str,
+        scope: &Scope,
+        revision: u64,
+        folder: &WorkingFolder,
+        now: Instant,
+    ) -> Result<(Prepared, Purpose), &'static str> {
+        let (expected, armed_at, request, purpose) =
+            self.0.take().ok_or("confirmation_required")?;
         if expected != token
             || &request.scope != scope
             || request.revision != revision
@@ -172,7 +229,7 @@ impl Confirmation {
         {
             return Err("review_changed");
         }
-        Ok(request)
+        Ok((request, purpose))
     }
 }
 
@@ -302,6 +359,89 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn desktop_confirmation_is_one_use_and_cannot_cross_cli_or_swap_the_review() {
+        let req = fixture();
+        let now = Instant::now();
+        let mut gate = Confirmation::default();
+        let mut other = req.scope.clone();
+        other.node = "elsewhere".into();
+
+        gate.issue_desktop("draft".into(), req.clone(), now, DesktopMode::Draft)
+            .unwrap();
+        assert_eq!(
+            gate.take("draft", &req.scope, req.revision, &req.folder, now),
+            Err("review_changed")
+        );
+        assert!(
+            gate.take_desktop("draft", &req.scope, req.revision, &req.folder, now)
+                .is_err()
+        );
+        gate.issue("cli".into(), req.clone(), now).unwrap();
+        assert_eq!(
+            gate.take_desktop("cli", &req.scope, req.revision, &req.folder, now),
+            Err("review_changed")
+        );
+
+        for (scope, revision, folder, elapsed) in [
+            (&other, 12, req.folder.clone(), 0),
+            (&req.scope, 13, req.folder.clone(), 0),
+            (
+                &req.scope,
+                12,
+                WorkingFolder {
+                    git_identity: [38; 16],
+                    ..req.folder.clone()
+                },
+                0,
+            ),
+            (&req.scope, 12, req.folder.clone(), 90),
+        ] {
+            gate.issue_desktop("draft".into(), req.clone(), now, DesktopMode::Draft)
+                .unwrap();
+            assert_eq!(
+                gate.take_desktop(
+                    "draft",
+                    scope,
+                    revision,
+                    &folder,
+                    now + Duration::from_secs(elapsed)
+                ),
+                Err("review_changed")
+            );
+            assert_eq!(
+                gate.take_desktop("draft", &req.scope, 12, &req.folder, now),
+                Err("confirmation_required")
+            );
+        }
+
+        gate.issue_desktop("folder".into(), req.clone(), now, DesktopMode::FolderOnly)
+            .unwrap();
+        let (opened, mode) = gate
+            .take_desktop("folder", &req.scope, 12, &req.folder, now)
+            .unwrap();
+        assert_eq!(mode, DesktopMode::FolderOnly);
+        assert_eq!(opened, req);
+        assert_eq!(
+            gate.take_desktop("folder", &req.scope, 12, &req.folder, now),
+            Err("confirmation_required")
+        );
+
+        gate.issue_desktop("cancel".into(), req.clone(), now, DesktopMode::Draft)
+            .unwrap();
+        gate.invalidate();
+        assert_eq!(
+            gate.take_desktop("cancel", &req.scope, 12, &req.folder, now),
+            Err("confirmation_required")
+        );
+        let mut injected = req;
+        injected.model = Some(ModelId::try_from("mock-model".to_owned()).unwrap());
+        assert_eq!(
+            gate.issue_desktop("bad".into(), injected, now, DesktopMode::Draft),
+            Err("invalid_input")
+        );
+    }
+
     #[test]
     fn only_matching_previous_branch_and_folder_has_a_resume_id() {
         let req = fixture();

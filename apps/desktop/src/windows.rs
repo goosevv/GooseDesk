@@ -24,7 +24,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let app_url = Url::parse(&service.url())?;
     let policy = WindowPolicy::new(&app_url, uuid::Uuid::new_v4().to_string())
         .ok_or("Недопустимый локальный адрес GooseDesk.")?;
-    let initialization = policy.initialization_script();
+    let update_policy = WindowPolicy::new(&app_url, uuid::Uuid::new_v4().to_string())
+        .ok_or("Недопустимый локальный адрес GooseDesk.")?;
+    let initialization = format!(
+        "{}\n{}",
+        policy.initialization_script(),
+        update_policy.script_for("__GOOSEDESK_UPDATE_TOKEN")
+    );
     let main_uri = app_url.clone();
     let download_uri = app_url.clone();
 
@@ -43,11 +49,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             crate::codex_native::codex_pick_folder,
             crate::codex_native::codex_prepare,
             crate::codex_native::codex_start,
+            crate::codex_native::codex_prepare_desktop,
+            crate::codex_native::codex_start_desktop,
             crate::codex_native::codex_cancel,
         ])
         .setup(move |app| {
             let owner = app.handle().clone();
-            let commands = crate::update::routes(owner.clone())
+            let commands = crate::update::routes(owner.clone(), update_policy)
                 .merge(crate::caption::routes(owner.clone(), policy));
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = service.serve_with(commands).await {

@@ -12,6 +12,8 @@ fn main() {
                 "codex_pick_folder",
                 "codex_prepare",
                 "codex_start",
+                "codex_prepare_desktop",
+                "codex_start_desktop",
                 "codex_cancel",
             ]),
         ))

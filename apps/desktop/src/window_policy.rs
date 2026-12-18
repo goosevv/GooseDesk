@@ -44,12 +44,17 @@ impl WindowPolicy {
     }
 
     pub fn initialization_script(&self) -> String {
+        self.script_for("__GOOSEDESK_WINDOW_TOKEN")
+    }
+
+    pub fn script_for(&self, property: &str) -> String {
+        let property = serde_json::to_string(property).expect("serialize fixed property");
         let origin = serde_json::to_string(&self.origin).expect("serialize local origin");
         let token = serde_json::to_string(&self.token).expect("serialize window token");
         // WebView2 may initialize child frames too. Expose the short-lived
         // capability only to our trusted, currently owned top-level origin.
         format!(
-            "if (window === window.top && location.origin === {origin}) {{ Object.defineProperty(window, '__GOOSEDESK_WINDOW_TOKEN', {{value:{token},writable:false,enumerable:false,configurable:false}}); }}"
+            "if (window === window.top && location.origin === {origin}) {{ Object.defineProperty(window, {property}, {{value:{token},writable:false,enumerable:false,configurable:false}}); }}"
         )
     }
 }

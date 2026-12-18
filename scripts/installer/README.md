@@ -57,3 +57,19 @@ the verified handoff, and do not disable your system's security controls.
 4. Stop the server and uninstall from Installed apps. The app files and shortcut
    should disappear, but the database and the edited record should persist
    after reinstall.
+
+### In-app updates and destination choice
+
+A first interactive install now offers a directory page. Use a new or empty local folder named `GooseDesk`, for example `D:\Apps\GooseDesk`. Network paths, system directories, short-path aliases and reparse-point components are refused. The registered destination is retained on later manual installs, updates and uninstall. Neither the updates folder nor the SQLite workspace is part of the installed payload.
+
+The signed metadata and both release channels are unchanged. A native setup advertises the new update handshake inside its signed PE version resource. A compatible running installed GooseDesk verifies the Ed25519 metadata and installer SHA-256 first, then waits for that installer to confirm readiness before closing. Setup pauses for the previous PID, replaces the application through `app.new`/`app.old` and starts the exact installed executable. The restarted app confirms the outcome only from a matching receipt and running version. A missing marker or a portable client keeps the normal setup wizard.
+
+On the first update from 0.6.5 or older, the new setup can use the old PID argument if the OS can still verify that process as the installed GooseDesk. If the old app already exited before the installer can check, the normal wizard appears. Starting Setup manually also keeps the wizard; only initial installation shows the directory page.
+
+#### Windows acceptance, disposable profile only
+
+1. Verify a tampered installer and a tampered manifest both stop before launch; use synthetic signing fixtures, never an unpublished real private key.
+2. Run signed-version test installers in a fresh Windows test profile, once to the default and once to a new, empty custom `GooseDesk` directory. Confirm no elevation and no changes outside that directory and the ordinary per-user registration/shortcut. Reject a nonempty, UNC, reparse and protected location. Confirm a copied or mismatched uninstaller cannot target the registered install.
+3. Start the older installed version, confirm check/download/commit inside GooseDesk, and verify the updated app reopens with the actual version and the same test project. Exercise 0.6.5 both with an inspectable (warm) parent and when the parent no longer exists (manual fallback). An ordinary browser at the map URL cannot use the native update token.
+4. Stop the staging/restart with a synthetic failed fixture; verify no success message renders early, the old app and data survive and are relaunched when possible, and a restart problem is reported rather than hidden. If no safe executable can be relaunched, Windows shows an error and retains the user data. Test the portable client and a normal manual update separately.
+5. Check Start-menu icon repaint after replacement. The installer notifies Windows of the installed EXE and Start-menu link only; it does not alter taskbar pins or reset the icon cache.

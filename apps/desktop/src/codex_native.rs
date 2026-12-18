@@ -7,6 +7,7 @@ use crate::codex_job::{
     State as JobState, WorkingFolder,
 };
 use crate::codex_terminal::{self, VerifiedPackage};
+use crate::desktop_handoff::{DesktopLink, DesktopMode, Opened};
 use goosedesk_storage::Store;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -722,6 +723,117 @@ pub(crate) fn codex_prepare(
         ticket: token,
         model,
     })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DesktopDraft {
+    revision: u64,
+    prompt: String,
+    #[serde(default)]
+    folder_only: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct ReviewedDesktop {
+    ticket: String,
+    folder_only: bool,
+}
+
+/// Arm the reviewed Desktop action. This command does not open another app.
+#[tauri::command]
+pub(crate) fn codex_prepare_desktop(
+    window: WebviewWindow,
+    native: State<'_, Native>,
+    draft: DesktopDraft,
+) -> Result<ReviewedDesktop> {
+    review(&window)?;
+    let mut session = native.lock()?;
+    session.confirmation.invalidate();
+    if native.choosing.load(Ordering::Acquire) {
+        return Err("busy");
+    }
+    let scope = session.scope.clone().ok_or("missing_card")?;
+    if snapshot(&scope)?.revision != draft.revision {
+        return Err("review_changed");
+    }
+    let local = history()?;
+    let folder = local
+        .folders
+        .get(&scope.project)
+        .ok_or("unsupported_folder")?;
+    let lease = pin_folder(&folder.path)?;
+    if &lease.binding != folder {
+        return Err("review_changed");
+    }
+    let mode = if draft.folder_only {
+        DesktopMode::FolderOnly
+    } else {
+        DesktopMode::Draft
+    };
+    // Check the full encoded length before asking to authorize this exact action.
+    DesktopLink::new(&lease.binding.path, &draft.prompt, mode)?;
+    let ticket = uuid::Uuid::new_v4().to_string();
+    session.confirmation.issue_desktop(
+        ticket.clone(),
+        Prepared {
+            scope,
+            revision: draft.revision,
+            folder: lease.binding.clone(),
+            prompt: draft.prompt,
+            resume: None,
+            model: None,
+        },
+        Instant::now(),
+        mode,
+    )?;
+    Ok(ReviewedDesktop {
+        ticket,
+        folder_only: draft.folder_only,
+    })
+}
+
+/// Windows dispatch of the approved new-composer link. No CLI, account probe,
+/// background turn, existing thread, folder/model override, log, or persistence.
+#[tauri::command]
+pub(crate) fn codex_start_desktop(
+    window: WebviewWindow,
+    native: State<'_, Native>,
+    ticket: String,
+) -> Result<Opened> {
+    review(&window)?;
+    let mut session = native.lock()?;
+    let result = (|| {
+        if native.choosing.load(Ordering::Acquire) {
+            return Err("busy");
+        }
+        let scope = session.scope.clone().ok_or("missing_card")?;
+        let card = snapshot(&scope)?;
+        let local = history()?;
+        let folder = local
+            .folders
+            .get(&scope.project)
+            .ok_or("unsupported_folder")?;
+        let lease = pin_folder(&folder.path)?;
+        if &lease.binding != folder {
+            return Err("review_changed");
+        }
+        let link = DesktopLink::take_approved(
+            &mut session.confirmation,
+            &ticket,
+            &scope,
+            card.revision,
+            &lease.binding,
+            Instant::now(),
+        )?;
+        let owner = window.hwnd().map_err(|_| "desktop_launch_failed")?.0;
+        // The opened directory stays pinned during OS dispatch.
+        link.open(owner)
+    })();
+    if result.is_err() {
+        session.confirmation.invalidate();
+    }
+    result
 }
 
 // No environment or project flag can select a binary or enable execution.

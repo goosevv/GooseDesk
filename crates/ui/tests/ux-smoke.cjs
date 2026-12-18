@@ -74,10 +74,11 @@ const startup=new Promise((resolve,reject)=>{
     assert.equal(await releases.getAttribute("href"),"https://github.com/goosevv/GooseDesk/releases/latest");
     await page.getByRole("button",{name:"Close",exact:true}).click();
 
-    let checks=0,installs=0;
-    await page.route("**/api/update/status",r=>r.fulfill({json:{current_version:"0.3.0"}}));
+    let checks=0,installs=0,previousResult=null,handoff="committing";
+    await page.addInitScript(()=>Object.defineProperty(window,"__GOOSEDESK_UPDATE_TOKEN",{value:"fake-window-only"}));
+    await page.route("**/api/update/status",r=>{assert.equal(r.request().headers()["x-goosedesk-update-window"],"fake-window-only");return r.fulfill({json:{current_version:"0.3.0",previous_result:previousResult}});});
     await page.route("**/api/update/check",r=>{assert.deepEqual(r.request().postDataJSON(),{});checks++;return r.fulfill({json:{status:"ready",current_version:"0.3.0",version:"0.4.0",token:"test-not-secret"}});});
-    await page.route("**/api/update/install",r=>{assert.deepEqual(r.request().postDataJSON(),{version:"0.4.0",token:"test-not-secret"});installs++;return r.fulfill({json:{status:"starting"}});});
+    await page.route("**/api/update/install",r=>{assert.deepEqual(r.request().postDataJSON(),{version:"0.4.0",token:"test-not-secret"});installs++;assert.equal(r.request().headers()["x-goosedesk-update-window"],"fake-window-only");return r.fulfill({json:{status:handoff}});});
     await page.reload();
     await page.getByRole("button",{name:"For AI",exact:true}).click();
     await page.getByRole("button",{name:"Paste changes",exact:true}).click();
@@ -93,10 +94,27 @@ const startup=new Promise((resolve,reject)=>{
     await page.getByRole("textbox",{name:"Paste the JSON returned by AI",exact:true}).fill("");
     await page.getByRole("button",{name:"Check for updates",exact:false}).click();
     await page.getByRole("button",{name:"Download and install",exact:true}).click();
-    await page.getByText("Opening the installer…",{exact:true}).waitFor();
+    await page.getByText("Installing the verified update. GooseDesk will restart…",{exact:true}).waitFor();
     assert.equal(installs,1);
+    assert.equal(await page.getByText("GooseDesk updated to version 0.4.0",{exact:true}).count(),0);
+    previousResult={status:"updated",version:"0.4.0"};
+    await page.reload();
+    await page.getByText("GooseDesk updated to version 0.4.0",{exact:true}).waitFor();
+    assert.equal(checks,1);
+    previousResult={status:"failed",version:"0.4.1"};
+    await page.reload();
+    await page.getByText("Could not complete the update to version 0.4.1",{exact:true}).waitFor();
+    assert.equal(installs,1);
+    previousResult=null;
+    handoff="starting";
+    await page.reload();
+    await page.getByRole("button",{name:"Check for updates",exact:false}).click();
+    await page.getByRole("button",{name:"Check now",exact:true}).click();
+    await page.getByRole("button",{name:"Download and install",exact:true}).click();
+    await page.getByText("Opening the installer…",{exact:true}).waitFor();
+    assert.equal(installs,2);
     assert.deepEqual(errors,[]);
-    console.log("browser fallback and simulated native update check/install with dirty draft guard");
+    console.log("browser fallback, dirty draft guard, native commit before restart receipt, failed receipt and manual installer fallback");
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
   child.once("exit",()=>rmSync(directory,{recursive:true,force:true}));
