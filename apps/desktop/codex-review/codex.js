@@ -3,7 +3,7 @@
 const words = {
   ru: {
     model:'Модель для этой задачи', modelDefault:'По умолчанию в GooseDesk', cliModel:'Настройки Codex CLI', modelUnknown:'Нет подтверждённого списка моделей; будет использован выбор Codex CLI.', modelInvalid:'Модель недоступна. Обновите подключение и выберите модель заново.',
-    heading:'Подготовить задачу для Codex', folder:'Корень Git-проекта', pick:'Выбрать папку', cli:'Проверенный Codex CLI', refreshCli:'Проверить подключение',
+    heading:'Подготовить задачу для Codex', folder:'Корень Git-проекта', folderGuide:'Выбери локальную папку с исходниками и скрытой папкой .git. Для новой папки сначала выполни в ней git init.', pick:'Выбрать папку', cli:'Проверенный Codex CLI', refreshCli:'Проверить подключение',
     prompt:'Точный текст задачи', privacy:'Когда вы отправите задачу, Codex может передать этот текст и данные проекта своему провайдеру. Удалите пароли, ключи и личные данные.',
     locked:'Запуск недоступен: сначала подключите официальный CLI в настройках GooseDesk. Текст всё ещё можно скопировать в Codex вручную.',
     ready:'Подтверждение откроет новое окно Codex. Отправить текст можно только в самом Codex.',
@@ -18,7 +18,7 @@ const words = {
   },
   uk: {
     model:'Модель для цього завдання', modelDefault:'Типова в GooseDesk', cliModel:'Налаштування Codex CLI', modelUnknown:'Немає перевіреного списку моделей; буде використано вибір Codex CLI.', modelInvalid:'Модель недоступна. Перевірте підключення й виберіть модель знову.',
-    heading:'Підготувати завдання для Codex', folder:'Корінь Git-проєкту', pick:'Вибрати папку', cli:'Перевірений Codex CLI', refreshCli:'Перевірити підключення',
+    heading:'Підготувати завдання для Codex', folder:'Корінь Git-проєкту', folderGuide:'Вибери локальну папку з вихідним кодом і прихованою папкою .git. Для нової папки спочатку виконай у ній git init.', pick:'Вибрати папку', cli:'Перевірений Codex CLI', refreshCli:'Перевірити підключення',
     prompt:'Точний текст завдання', privacy:'Коли ви надішлете завдання, Codex може передати цей текст і дані проєкту своєму постачальнику. Видаліть паролі, ключі й особисті дані.',
     locked:'Запуск недоступний: спочатку підключіть офіційний CLI в налаштуваннях GooseDesk. Текст усе ще можна скопіювати в Codex вручну.',
     ready:'Підтвердження відкриє нове вікно Codex. Надіслати текст можна лише в самому Codex.',
@@ -33,7 +33,7 @@ const words = {
   },
   en: {
     model:'Model for this task', modelDefault:'GooseDesk default', cliModel:'Codex CLI settings', modelUnknown:'No verified model inventory; the CLI will choose the model.', modelInvalid:'This model is unavailable. Recheck the connection and choose another model.',
-    heading:'Prepare a Codex task', folder:'Git project folder', pick:'Choose folder', cli:'Verified Codex CLI', refreshCli:'Recheck connection',
+    heading:'Prepare a Codex task', folder:'Git project folder', folderGuide:'Choose the local project folder containing .git. For a new folder, run git init in it first.', pick:'Choose folder', cli:'Verified Codex CLI', refreshCli:'Recheck connection',
     prompt:'Exact task prompt', privacy:'When you submit the task, Codex may send this text and repository context to its provider. Remove passwords, keys and personal data.',
     locked:'Opening a terminal is unavailable: connect the official CLI in GooseDesk settings first. You can still copy the prompt into Codex yourself.',
     ready:'Confirmation opens a fresh Codex terminal. Only Codex can submit the prompt.',

@@ -9,3 +9,6 @@
 .integration-heading h1{margin:0;min-width:0}
 .integration-glyph{display:grid;flex:none;place-items:center;width:40px;height:40px;border-radius:10px;color:var(--button);background:color-mix(in srgb,var(--button) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--button) 27%,var(--panel))}
 .integration-glyph svg{width:24px;height:24px}
+
+.desktop-guide{border-inline-start:3px solid var(--button)}
+.desktop-guide p{color:var(--muted);margin-bottom:0}

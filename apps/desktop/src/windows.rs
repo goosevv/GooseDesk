@@ -39,6 +39,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // our separate bundled Codex review window; its URL cannot start jobs.
         .manage(crate::codex_native::Native::default())
         .invoke_handler(tauri::generate_handler![
+            crate::codex_native::codex_popup_caption,
             crate::codex_native::codex_open_review,
             crate::codex_native::codex_open_settings,
             crate::codex_native::codex_settings,

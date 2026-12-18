@@ -126,6 +126,59 @@ fn review(window: &WebviewWindow) -> Result<()> {
     }
 }
 
+/// Window controls are scoped to the invoking trusted popup (never a supplied label).
+/// No `core:window:*` capabilities, shell access, or map caption token are granted.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PopupAction {
+    Status,
+    StartDragging,
+    Minimize,
+    ToggleMaximize,
+    Close,
+}
+
+#[tauri::command]
+pub(crate) async fn codex_popup_caption(
+    window: WebviewWindow,
+    action: PopupAction,
+) -> Result<bool> {
+    match window.label() {
+        REVIEW => review(&window)?,
+        SETTINGS => settings_origin(&window)?,
+        _ => return Err("origin_denied"),
+    }
+    let max = window.is_maximized().map_err(|_| "unavailable")?;
+    match action {
+        PopupAction::Status => Ok(max),
+        PopupAction::StartDragging => window.start_dragging().map(|_| max),
+        PopupAction::Minimize => window.minimize().map(|_| max),
+        PopupAction::ToggleMaximize if max => window.unmaximize().map(|_| false),
+        PopupAction::ToggleMaximize => window.maximize().map(|_| true),
+        PopupAction::Close => window.close().map(|_| max),
+    }
+    .map_err(|_| "unavailable")
+}
+
+fn popup_theme(dark: bool) -> tauri::Theme {
+    if dark {
+        tauri::Theme::Dark
+    } else {
+        tauri::Theme::Light
+    }
+}
+
+// Match the bundled document while WebView2 paints its first frame.
+fn popup_background(dark: bool, settings: bool) -> tauri::window::Color {
+    use tauri::window::Color;
+    match (dark, settings) {
+        (true, true) => Color(27, 29, 32, 255),
+        (true, false) => Color(30, 32, 36, 255),
+        (false, true) => Color(247, 247, 245, 255),
+        (false, false) => Color(245, 246, 248, 255),
+    }
+}
+
 fn history_path() -> Result<PathBuf> {
     let root = std::env::var_os("LOCALAPPDATA").ok_or("unavailable")?;
     Ok(PathBuf::from(root)
@@ -356,6 +409,7 @@ pub(crate) async fn codex_open_review(
         return Err("origin_denied");
     }
     let app_scope = app.state::<Native>();
+    let dark = scope.dark;
     {
         let mut session = app_scope.lock()?;
         if let Some(open) = session.scope.as_ref() {
@@ -374,6 +428,10 @@ pub(crate) async fn codex_open_review(
     }
     let candidate = WebviewWindowBuilder::new(&app, REVIEW, WebviewUrl::App("codex.html".into()))
         .title("GooseDesk · Codex")
+        .decorations(false)
+        .shadow(true)
+        .theme(Some(popup_theme(dark)))
+        .background_color(popup_background(dark, false))
         .resizable(true)
         .inner_size(700.0, 690.0)
         .min_inner_size(520.0, 480.0)
@@ -1129,6 +1187,10 @@ pub(crate) async fn codex_open_settings(
         WebviewUrl::App("codex-settings.html".into()),
     )
     .title("GooseDesk · Codex")
+    .decorations(false)
+    .shadow(true)
+    .theme(Some(popup_theme(dark)))
+    .background_color(popup_background(dark, true))
     .resizable(true)
     .inner_size(690.0, 640.0)
     .min_inner_size(500.0, 460.0)

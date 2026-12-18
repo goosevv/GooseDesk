@@ -6,8 +6,11 @@
   <title>GooseDesk · Codex</title>
   <link rel="stylesheet" href="codex.css">
   <script defer src="codex.js"></script>
+  <link rel="stylesheet" href="popup-caption.css">
+  <script defer src="popup-caption.js"></script>
 </head>
 <body>
+  <div id="popup-caption" hidden></div>
   <main>
     <header><span class="eyebrow">GooseDesk / Codex</span><h1 data-word="heading">Prepare a Codex task</h1><p id="breadcrumb"></p></header>
     <p id="error" role="alert" hidden></p>
@@ -20,9 +23,10 @@
         </div>
       </fieldset>
       <div class="folder">
-        <div><label data-word="folder" for="project-folder">Git project folder</label><output id="project-folder">—</output></div>
+        <div><label data-word="folder" for="project-folder">Git project folder</label><output id="project-folder" aria-describedby="folder-guide">—</output></div>
         <button type="button" id="pick" data-word="pick">Choose folder</button>
       </div>
+      <p id="folder-guide" class="muted" data-word="folderGuide">Choose the local project folder containing .git, not the Codex installation folder.</p>
       <div id="cli-options" hidden>
       <div class="folder">
         <div><label data-word="cli" for="verified-cli">Verified Codex CLI</label><output id="verified-cli">—</output></div>

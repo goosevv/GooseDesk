@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwright-core');
 
 (async () => {
-  const types={'/codex.html':'text/html','/codex.css':'text/css','/codex.js':'text/javascript'};
+  const types={'/codex.html':'text/html','/codex.css':'text/css','/codex.js':'text/javascript','/popup-caption.css':'text/css','/popup-caption.js':'text/javascript'};
   const server=createServer((req,res)=>{
     if (!types[req.url]) {res.writeHead(404).end();return;}
     res.writeHead(200,{'Content-Type':types[req.url]+'; charset=utf-8',
@@ -43,6 +43,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
         let approved;
         window.linkFailure = '';
         window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
+          if(command==='codex_popup_caption')return false;
           window.calls.push([command,args]);
           if(command==='codex_review') return state;
           if(command==='codex_pick_folder') {state.folder='C:\\Fixture Project';return state;}
@@ -78,6 +79,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
       assert.equal(await page.locator('#prompt').inputValue(),'Initial “тест”');
       const selectTarget=(target)=>page.locator('input[name=codex-target][value='+target+']').evaluate(e=>e.click());
       assert.equal(await page.locator('input[value=desktop]').isChecked(),true);
+      assert.match(await page.locator('#folder-guide').textContent(),/\.git[\s\S]*git init/);
       assert.equal(await page.locator('#cli-options').isVisible(),false);
       assert.equal(await page.locator('#approve').isEnabled(),false);
       await page.locator('#pick').click();

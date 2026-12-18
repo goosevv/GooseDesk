@@ -1,0 +1,15 @@
+/* GooseDesk chrome: the body scrolls below a persistent, full-width caption. */
+:root:has(#popup-caption:not([hidden])){scroll-padding-top:54px}
+#popup-caption:not([hidden]){position:sticky;z-index:5;inset-block-start:0;display:flex;align-items:stretch;height:48px;background:var(--bg);color:var(--text);border-bottom:1px solid var(--line);user-select:none}
+.popup-caption-drag{display:flex;align-items:center;flex:1;min-width:0;gap:9px;padding-inline:16px;font:600 14px/1 system-ui,sans-serif;touch-action:none}
+.popup-caption-drag>svg{width:21px;height:21px;fill:currentColor;color:#2e3a9d}
+:root.dark .popup-caption-drag>svg{color:#b6c4ff}
+.popup-caption-context{font-size:12px;font-weight:450;color:var(--muted);border-inline-start:1px solid var(--line);padding-inline-start:10px}
+.popup-window-controls{display:flex}
+#popup-caption button{display:grid;place-items:center;width:42px;padding:0;border:0;border-radius:0;background:transparent;color:inherit;box-shadow:none;filter:none;cursor:default}
+#popup-caption button>svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}
+#popup-caption button:hover{background:#e9eee7}
+:root.dark #popup-caption button:hover{background:#2a2d35}
+#popup-caption button[data-caption=close]:hover{background:#bc424c;color:white}
+#popup-caption button:focus-visible{outline:2px solid var(--focus,var(--button));outline-offset:-4px}
+@media(forced-colors:active){#popup-caption button:focus-visible{outline-color:Highlight}}

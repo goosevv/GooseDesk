@@ -57,9 +57,9 @@ pub(crate) fn CodexNodeMenu(a: App, node_id: String, close_menu: Callback<()>) -
 #[component]
 pub(crate) fn CodexSettingsButton(a: App) -> impl IntoView {
     let label = move || match a.lang.get() {
-        Lang::Ru => "Настройки Codex CLI",
-        Lang::Uk => "Налаштування Codex CLI",
-        Lang::En => "Codex CLI settings",
+        Lang::Ru => "Настройки Codex",
+        Lang::Uk => "Налаштування Codex",
+        Lang::En => "Codex settings",
     };
     ipc().is_some().then(|| view! {
         <button class="icon-button" id="goosedesk-codex-settings" type="button"

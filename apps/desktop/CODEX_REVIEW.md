@@ -4,6 +4,8 @@ The primary path opens a **new local chat draft** in the installed ChatGPT/Codex
 
 The encoded URI is capped at 2,048 bytes. If the prompt will not fit, a second explicitly confirmed **folder-only** action opens a new draft in the same Git root without any prompt text. The user can copy the full prompt separately. Neither option truncates, logs or stores the URI. Do not put credentials in the composer: it is handed to the receiving Desktop client through Windows, not a secret transport. A successful result confirms Windows accepted the URI, not that an installed client rendered the composer or submitted anything.
 
+The bundled review and settings windows share the GooseDesk title bar. Its only native command checks the invoking window label and exact bundled URL. It cannot target another window or invoke any Codex or shell operation; the standard WebView window-management capability remains disabled. Windows-owned folder pickers and the external Codex app keep their own title bars.
+
 ## Optional CLI connection and handoff
 
 GooseDesk connects to the [official Codex CLI 0.179.0 Windows x64 npm package](https://www.npmjs.com/package/@openai/codex/v/0.179.0). This first supported path is not the Codex Desktop app, a hosted API account, or an arbitrary executable selected from PATH. Use **Settings → Codex → Connect**. The picker, when needed, accepts the x64 package's vendor root and keeps its bin, codex-resources and codex-path relative layout. GooseDesk does not download or install it.

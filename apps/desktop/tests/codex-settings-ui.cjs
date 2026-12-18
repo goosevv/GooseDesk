@@ -11,12 +11,13 @@ const path=require('node:path');
       const dir=path.resolve(__dirname,'../codex-review');
       await page.route('http://fixture.local/**',async route=>{
         const name=new URL(route.request().url()).pathname.slice(1);
-        if(!['codex-settings.html','codex-settings.css','codex-settings.js'].includes(name))return route.abort();
+        if(!['codex-settings.html','codex-settings.css','codex-settings.js','popup-caption.css','popup-caption.js'].includes(name))return route.abort();
         await route.fulfill({status:200,contentType:name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html',headers:{'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; frame-src 'none'; form-action 'none'; base-uri 'none'"},body:fs.readFileSync(path.join(dir,name))});
       });
       await page.addInitScript(({lang})=>{
         window.calls=[];window.counter=0;window.modelChanges=[];window.defaultModel=null;
         window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
+          if(cmd==='codex_popup_caption')return false;
           window.calls.push(cmd);
           const testModels=[{id:'gpt-test',displayName:'<img src=x>',isDefault:true}];
           const snapshot=(status,models=[])=>({default_model:window.defaultModel,lang,dark:lang==='uk',cli:'C:/Codex/codex.exe',cli_version:'1.2',connection:{status,models,truncated:status==='ready'}});
@@ -39,6 +40,12 @@ const path=require('node:path');
       await page.waitForFunction(()=>!document.querySelector('#connect').disabled);
       assert.deepEqual(await page.evaluate(()=>window.calls),['codex_settings']);
       assert.equal(await page.locator('html').getAttribute('lang'),lang);
+      const branchLabels={en:'Open in Codex Desktop',ru:'Открыть в Codex Desktop',uk:'Відкрити в Codex Desktop'};
+      const optional={en:'optional',ru:'необязательно',uk:'необов’язково'};
+      assert.equal(await page.locator('#desktop-label').textContent(),'Codex Desktop');
+      assert.ok((await page.locator('#desktop-guide').textContent()).includes(branchLabels[lang]));
+      assert.ok((await page.locator('#client').textContent()).includes(optional[lang]));
+
       assert.equal(await page.locator('html').evaluate(e=>e.classList.contains('dark')),lang==='uk');
       assert.equal(await page.locator('body').evaluate(e=>e.scrollWidth<=innerWidth),true);
       await page.locator('#pick').click();assert.equal(await page.locator('#error').isVisible(),false);
