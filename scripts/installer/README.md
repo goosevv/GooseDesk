@@ -5,7 +5,7 @@ Build a setup executable from a staged Windows x64 app folder containing
 NSIS 3.x (`makensis`) and Bash:
 
 ```sh
-./scripts/installer/build.sh 0.5.1 release/GooseDesk-native
+./scripts/installer/build.sh X.Y.Z release/GooseDesk-native
 ```
 
 An optional third argument overrides the output path. An optional `MAKENSIS`
@@ -34,7 +34,7 @@ from the old browser version, close its **server window** as well. Closing
 the browser tab alone does not stop that server.
 The installer stages a new app payload before switching directories and
 avoids overwriting the installed server if Windows reports it locked. It does
-not forcibly stop the application or run any downloads. The native update flow uses signed metadata from the primary public GooseDesk repository starting with 0.5.1. The legacy repository remains a bridge for older installations. When explicitly confirmed, GooseDesk starts setup with a bounded
+not forcibly stop the application or run any downloads. The native update flow uses signed metadata from the primary public GooseDesk repository starting with 0.5.1. The legacy repository mirrors the current signed release so older installations can update directly. When explicitly confirmed, GooseDesk starts setup with a bounded
 wait for its own process to close. There are no repository credentials or
 background checks.
 

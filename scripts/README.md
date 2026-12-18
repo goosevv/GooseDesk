@@ -22,7 +22,7 @@ See the [installer recipe](installer/README.md) for NSIS requirements and the Wi
 
 ### Updating existing installations
 
-1. The 0.3.0–0.5.0 desktop clients check the [legacy downloads repository](https://github.com/goosevv/GooseDesk-downloads/releases/latest) and validate exact asset URLs there. Do not rename it or replace the release with a link.
-2. Build 0.5.1 from the matching source version. Upload the exact same setup, raw `update.json`, and detached raw `update.sig` to the primary and legacy `v0.5.1` releases. Publish and anonymously verify the completed primary release before exposing the completed legacy release as Latest.
-3. Verify an old client sees the signed 0.5.1 offer, downloads only on confirmation, and retains its SQLite data after installation. The 0.5.1 client should report the current version using the primary feed. Use controlled metadata in tests to verify future offers and that mismatched tag, URL, hash or key are rejected.
-4. Leave the legacy 0.5.1 release public and Latest for old installations. Publish later releases in the primary repository only.
+1. The 0.3.0–0.5.0 desktop clients check the [legacy downloads repository](https://github.com/goosevv/GooseDesk-downloads/releases/latest) and require exact asset URLs on that channel. Do not rename it or replace the release with a link.
+2. Build and sign the stable release once. Publish the setup, `update.json`, and detached raw `update.sig` in the [primary repository](https://github.com/goosevv/GooseDesk/releases/latest) first and verify it anonymously.
+3. While updates from 0.3.0–0.5.0 are supported, publish the **same three files** as Latest under the same tag in the legacy repository. Do not add a source mirror or an intermediate installer. Clients can skip straight to the current release.
+4. Check both channels: `python3 scripts/verify-release-channels.py X.Y.Z --release-dir release`. On Windows, verify an old client offers the current signed installer, downloads only after confirmation, preserves SQLite, and checks the primary feed after upgrading.
