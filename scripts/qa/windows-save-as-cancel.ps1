@@ -1,4 +1,4 @@
-# Optional hosted native proof. Opens the real Save As dialog and cancels it.
+﻿# Optional hosted native proof. Opens the real Save As dialog and cancels it.
 # Nothing is saved; the installed production executable has no test-only switches.
 param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = 'Stop'
@@ -85,7 +85,7 @@ try {
     $visible = @($desktop.FindAll($children,$owner) | Where-Object {
       $_.Current.Name -in @('Сохранить файл GooseDesk','Зберегти файл GooseDesk','Save GooseDesk export')
     })
-    $visible.Count -eq 0
+    $visible.Count -eq 0 -and $main.Current.IsEnabled
   }
   if (Compare-Object -ReferenceObject (@('sentinel') + $filesBefore) -DifferenceObject (@('sentinel') + @(GooseDeskMarkdownPaths))) {
     throw 'A Markdown file appeared despite cancelling Save As.'
