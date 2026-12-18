@@ -15,9 +15,9 @@
 2. Run it and open **GooseDesk** from the Start menu. Keep the default install location or choose a new or empty folder named `GooseDesk` on a local drive. The app opens in its own window and uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 3. Explore a sample project or start from an empty map. Use the language picker to switch from Russian to English or Ukrainian. Choose a bright, pale-blue light theme or a charcoal dark theme.
 
-**Version note:** Claude Code handoff, PNG export and right-clicking empty map space to add a card require **0.6.9 or later**. If **Latest** still shows 0.6.8, its installer does not include them.
+**Version note:** Claude Code handoff, PNG export and right-clicking empty map space to add a card require **0.6.9 or later**.
 
-**macOS preview (13+).** The native preview targets Apple silicon and Intel. It has the local map and manual AI export, but not the Windows AI app integrations or in-app updater. It is not Developer ID signed or notarized. To try it, build it on a Mac using the [preview instructions](scripts/macos/README.md).
+**macOS preview (13+).** The native preview targets Apple silicon and Intel. It has the local map and manual AI export, but not the Windows AI app integrations or in-app updater. It is not Developer ID signed or notarized. [Download the checked universal preview](https://github.com/goosevv/GooseDesk/actions/runs/50298144519#artifacts) from GitHub Actions, or [build it from source](scripts/macos/README.md). GitHub Actions artifacts expire.
 
 **Updates.** Choose **Check for updates** in the app. GooseDesk checks the signed release information and only downloads and installs an update after you confirm. It keeps the install location and your projects. Versions 0.1–0.2 require one manual update; [older release channels and upgrade notes](scripts/README.md) are documented separately.
 
