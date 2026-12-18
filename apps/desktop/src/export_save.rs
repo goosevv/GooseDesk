@@ -229,7 +229,7 @@ async fn choose(
                 let filter = gtk::FileFilter::new();
                 filter.set_name(Some(&format!("GooseDesk (*.{})", format.extension())));
                 filter.add_pattern(&format!("*.{}", format.extension()));
-                chooser.add_filter(&filter);
+                chooser.add_filter(filter);
                 let picked = (chooser.run() == gtk::ResponseType::Accept)
                     .then(|| chooser.filename())
                     .flatten();
