@@ -106,7 +106,8 @@ impl Chrome {
         let draft = app.patch.with_untracked(|p| !p.trim().is_empty())
             || app.preview.with_untracked(|p| p.is_some())
             || app.dialog.with_untracked(|d| d.is_some())
-            || app.canvas_dialog.with_untracked(|d| d.is_some());
+            || app.canvas_dialog.with_untracked(|d| d.is_some())
+            || app.project_action.with_untracked(|d| d.is_some());
         if draft {
             self.confirm.set(true);
             focus_after_render("#window-close-cancel");
@@ -168,7 +169,7 @@ pub(super) fn Titlebar(a: App) -> impl IntoView {
                     e.prevent_default();w.request(a,"toggle_maximize");
                 }
             }>
-                <span class="quiet appbar-name">{move||if w.available.get()&&a.side.get(){"GooseDesk"}else{a.s(W::Personal)}}</span>
+                <span class="quiet appbar-name appbar-wordmark">"GooseDesk"</span>
             </div>
             <span class="appbar-status" role="status" aria-live="polite" aria-atomic="true">
                 {move||a.notice.get().map(|key|view!{<Icon name="check"/><span>{a.s(key)}</span>})}

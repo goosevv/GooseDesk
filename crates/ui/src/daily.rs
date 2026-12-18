@@ -282,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn work_queue_is_cross_project_excludes_done_and_prioritizes_next_steps() {
+    fn work_queue_excludes_planned_done_and_frozen_and_prioritizes_next_steps() {
         let w = Workspace {
             revision: 0,
             projects: vec![
@@ -296,6 +296,12 @@ mod tests {
                             task("Samsung", None, "doing", ""),
                             task("resume", Some("Samsung"), "doing", "Check manual pause"),
                             task("verified", Some("Samsung"), "done", "Do not show"),
+                            task(
+                                "frozen",
+                                Some("Samsung"),
+                                "frozen",
+                                "Do not show frozen work",
+                            ),
                         ],
                     }],
                 },

@@ -30,7 +30,6 @@ macro_rules! words {
     }
 }
 words! {
-    Personal => "Личное пространство" | "Особистий простір" | "Personal workspace",
     Projects => "Проекты" | "Проєкти" | "Projects",
     Search => "Поиск" | "Пошук" | "Search",
     SearchIn => "Проекты, деревья и задачи" | "Проєкти, дерева й завдання" | "Projects, trees and tasks",
@@ -49,6 +48,13 @@ words! {
     ReviewCheckpoint => "Предпросмотр восстановления" | "Попередній перегляд відновлення" | "Review restoration",
     NewProject => "Новый проект" | "Новий проєкт" | "New project",
     RenameProject => "Переименовать проект" | "Перейменувати проєкт" | "Rename project",
+    ProjectActions => "Действия с проектом" | "Дії з проєктом" | "Project actions",
+    DeleteProject => "Удалить проект" | "Видалити проєкт" | "Delete project",
+    ProjectTrees => "Деревьев" | "Дерев" | "Trees",
+    ProjectCards => "Карточек" | "Карток" | "Cards",
+    ProjectTasks => "Из них задач" | "З них завдань" | "Including tasks",
+    ProjectTitleInvalid => "Введите название от 1 до 160 символов в одной строке" | "Введіть назву від 1 до 160 символів в одному рядку" | "Enter a single-line name of 1 to 160 characters",
+    ProjectDeleteHelp => "Будут удалены деревья и карточки проекта. Файлы и папки на компьютере не изменятся. Сразу после удаления проект можно вернуть через «Отменить действие»." | "Дерева та картки проєкту буде видалено. Файли й папки на комп’ютері не зміняться. Одразу після видалення проєкт можна повернути через «Скасувати дію»." | "This removes the project's trees and cards. Files and folders on your computer stay untouched. You can restore the project immediately with Undo.",
     NewTree => "Новое дерево" | "Нове дерево" | "New tree",
     RenameTree => "Переименовать дерево" | "Перейменувати дерево" | "Rename tree",
     NewNode => "Новая ветка" | "Нова гілка" | "New branch",
@@ -124,6 +130,7 @@ words! {
     Plan => "В планах" | "У планах" | "Planned",
     Doing => "В работе" | "У роботі" | "In progress",
     Done => "Готово" | "Готово" | "Done",
+    Frozen => "Заморожено" | "Заморожено" | "Frozen",
     Idea => "Идея" | "Ідея" | "Idea",
     Task => "Задача" | "Завдання" | "Task",
     Milestone => "Этап" | "Етап" | "Milestone",
@@ -166,6 +173,7 @@ pub fn status(lang: Lang, code: &str) -> &'static str {
         match code {
             "done" => Word::Done,
             "doing" => Word::Doing,
+            "frozen" => Word::Frozen,
             _ => Word::Plan,
         },
     )

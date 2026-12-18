@@ -1,12 +1,17 @@
 //! Canvas-only geometry and gestures. Logical parent links never change on drag.
+mod placement;
+
 use crate::{
-    App, Dialog, Icon, W, focus_after_render,
+    App, Icon, W, focus_after_render,
     model::{self, NodeComment, Tree},
+    node_menu::{NodeMenu, NodeMenuState},
     put_setting, setting, status, trap_tab,
 };
 use leptos::prelude::*;
+use placement::{Card, Placement};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Element, HtmlElement, KeyboardEvent, MouseEvent, PointerEvent, WheelEvent};
 
@@ -68,12 +73,6 @@ impl NodeAction {
     }
 }
 #[derive(Clone)]
-struct Menu {
-    id: String,
-    x: i32,
-    y: i32,
-}
-#[derive(Clone)]
 struct Drag {
     id: String,
     pointer: i32,
@@ -81,6 +80,8 @@ struct Drag {
     latest: Point,
     scroll: Point,
     origin: Point,
+    base: Point,
+    placement: Option<Arc<Placement>>,
     scale: f64,
     changed: bool,
 }
@@ -102,7 +103,6 @@ struct Bounds {
 #[derive(Clone, Copy)]
 struct CanvasInput {
     a: App,
-    menu: RwSignal<Option<Menu>>,
     drag: RwSignal<Option<Drag>>,
     pan: RwSignal<Option<Pan>>,
     suppress_click: RwSignal<bool>,
@@ -189,7 +189,7 @@ impl CanvasInput {
     fn point(self, id: &str, base: Point) -> Point {
         placed(base, self.offset(id))
     }
-    fn start(self, e: PointerEvent, id: &str, width: i32) {
+    fn start(self, e: PointerEvent, id: &str, base: Point, width: i32) {
         if e.button() != 0 || !e.is_primary() {
             return;
         }
@@ -219,6 +219,8 @@ impl CanvasInput {
             origin: self
                 .offsets
                 .with_untracked(|m| m.get(id).copied().unwrap_or_default()),
+            base,
+            placement: None,
             scale: zoom_scale(width, self.a),
             changed: false,
         }));
@@ -240,6 +242,9 @@ impl CanvasInput {
             return;
         }
         let first = !drag.changed;
+        if first {
+            drag.placement = self.measure_cards(&drag).map(Arc::new);
+        }
         if first && self.a.zoom.get_untracked() == 0 {
             // A drag can widen the map. Lock the current fit scale so that the dragged box
             // does not shrink away from the pointer as that changes the content bounds.
@@ -261,11 +266,53 @@ impl CanvasInput {
             .get_untracked()
             .map_or((0, 0), |g| (g.scroll_left(), g.scroll_top()))
     }
+    fn measure_cards(self, drag: &Drag) -> Option<Placement> {
+        let graph = self.world.get_untracked()?;
+        let world = graph.get_bounding_client_rect();
+        let scale = world.width() / f64::from(graph.offset_width());
+        if !scale.is_finite() || scale <= 0.0 {
+            return None;
+        }
+        let nodes = graph.query_selector_all(".node").ok()?;
+        let active = format!("canvas-node-{}", drag.id);
+        let mut moving = None;
+        let mut obstacles = Vec::new();
+        for i in 0..nodes.length() {
+            let element = nodes.item(i)?.dyn_into::<Element>().ok()?;
+            let r = element.get_bounding_client_rect();
+            let card = Card {
+                anchor: (
+                    ((r.left() - world.left()) / scale).round() as i32,
+                    (((r.top() + r.bottom()) * 0.5 - world.top()) / scale).round() as i32,
+                ),
+                width: (r.width() / scale).ceil() as i32,
+                half_height: (r.height() / (2.0 * scale)).ceil() as i32,
+            };
+            if element.id() == active {
+                moving = Some(card);
+            } else {
+                obstacles.push(card);
+            }
+        }
+        Some(Placement::new(drag.base, MAX_OFFSET, moving?, obstacles))
+    }
+
     fn move_card(self, drag: &Drag) {
-        let offset = movement(drag, drag.latest, self.scroll());
-        self.offsets.update(|all| {
-            all.insert(drag.id.clone(), offset);
-        });
+        let target = placed(drag.base, movement(drag, drag.latest, self.scroll()));
+        let offset = drag
+            .placement
+            .as_ref()
+            .and_then(|p| p.nearest(target))
+            .map_or(drag.origin, |(x, y)| (x - drag.base.0, y - drag.base.1));
+        if self
+            .offsets
+            .with_untracked(|all| all.get(&drag.id).copied().unwrap_or_default())
+            != offset
+        {
+            self.offsets.update(|all| {
+                all.insert(drag.id.clone(), offset);
+            });
+        }
     }
     fn edge_frame(self) {
         frame(move || {
@@ -404,7 +451,7 @@ impl CanvasInput {
         });
     }
     fn complete(self, e: PointerEvent, commit: bool) {
-        let Some(drag) = self
+        let Some(mut drag) = self
             .drag
             .get_untracked()
             .filter(|d| d.pointer == e.pointer_id())
@@ -417,6 +464,9 @@ impl CanvasInput {
         }
         self.suppress_click.set(true);
         if commit && self.editable() {
+            // Some pointers report their final coordinates only on pointerup.
+            drag.latest = (e.client_x(), e.client_y());
+            self.move_card(&drag);
             let value = self
                 .offsets
                 .with_untracked(|all| all.get(&drag.id).copied().unwrap_or_default());
@@ -496,107 +546,6 @@ impl CanvasInput {
             ));
         });
     }
-    fn show_menu(self, id: String, x: i32, y: i32) {
-        if !self.editable() {
-            return;
-        }
-        let vp = web_sys::window().map_or((1200, 800), |w| {
-            (
-                w.inner_width()
-                    .ok()
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(1200.0) as i32,
-                w.inner_height()
-                    .ok()
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(800.0) as i32,
-            )
-        });
-        self.menu.set(Some(Menu {
-            id,
-            x: x.clamp(4, (vp.0 - 236).max(4)),
-            y: y.clamp(4, (vp.1 - 151).max(4)),
-        }));
-        focus_id("canvas-menu-0".into());
-    }
-    fn close_menu(self, focus: bool) {
-        let id = self.menu.get_untracked().map(|m| m.id);
-        self.menu.set(None);
-        if focus && let Some(id) = id {
-            focus_id(format!("canvas-node-{id}"));
-        }
-    }
-    fn menu_keys(self, e: KeyboardEvent) {
-        let key = e.key();
-        if key == "Escape" {
-            e.prevent_default();
-            self.close_menu(true);
-            return;
-        }
-        if !matches!(
-            key.as_str(),
-            "ArrowDown" | "ArrowUp" | "Home" | "End" | "Tab"
-        ) {
-            return;
-        }
-        let index = e
-            .target()
-            .and_then(|el| el.dyn_into::<Element>().ok())
-            .and_then(|el| {
-                el.id()
-                    .strip_prefix("canvas-menu-")
-                    .and_then(|s| s.parse::<usize>().ok())
-            })
-            .unwrap_or(0);
-        let next = match key.as_str() {
-            "ArrowDown" => (index + 1) % 3,
-            "ArrowUp" => (index + 2) % 3,
-            "Home" => 0,
-            "End" => 2,
-            _ => {
-                e.prevent_default();
-                self.close_menu(true);
-                return;
-            }
-        };
-        e.prevent_default();
-        focus_id(format!("canvas-menu-{next}"));
-    }
-    fn activate(self, item: usize, node: &str) {
-        let a = self.a;
-        self.close_menu(false);
-        if !self.editable() {
-            return;
-        }
-        a.choose_node(node.into());
-        if item == 1 {
-            a.open_dialog(Dialog::EditNode);
-            focus_after_render(".modal textarea[name=notes]");
-            return;
-        }
-        let (p, t) = a.ids();
-        let Some(title) = a.ws.with_untracked(|w| {
-            w.as_ref()?
-                .tree(&p, &t)?
-                .nodes
-                .iter()
-                .find(|n| n.id == node)
-                .map(|n| n.title.clone())
-        }) else {
-            return;
-        };
-        let node = node.to_owned();
-        a.canvas_dialog.set(Some(if item == 0 {
-            NodeAction::Comment { node, title }
-        } else {
-            NodeAction::Delete { node, title }
-        }));
-        focus_after_render(if item == 0 {
-            ".canvas-dialog textarea"
-        } else {
-            ".canvas-dialog button.canvas-cancel"
-        });
-    }
 }
 
 fn curve(from: Point, to: Point) -> String {
@@ -632,7 +581,6 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         .collect();
     let input = CanvasInput {
         a,
-        menu: RwSignal::new(None),
         drag: RwSignal::new(None),
         pan: RwSignal::new(None),
         suppress_click: RwSignal::new(false),
@@ -643,6 +591,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         keyed_tree: StoredValue::new(tree.id),
         ready: RwSignal::new(false),
     };
+    let menu = NodeMenuState::new(a);
     let positions = StoredValue::new(positions);
     let area = Memo::new(move |_| {
         positions.with_value(|list| {
@@ -731,13 +680,14 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                             let comment_count=node.comments.len();
                             view!{
                                 <button type="button" class="node" id=format!("canvas-node-{id}")
-                                    aria-haspopup=move|| (!a.busy.get()&&a.preview.get().is_none()).then_some("menu")
+                                    aria-haspopup=move||menu.enabled().then_some("menu")
+                                    aria-expanded=move||menu.enabled().then(||node_id.with_value(|id|menu.is_open(id)).to_string())
                                     class:selected=move|| a.node.with(|n|node_id.with_value(|id|id==n))
                                     class:affected=move|| a.preview.with(|p| p.as_ref().is_some_and(|c|node_id.with_value(|id|c.affected_node_ids.contains(id))))
                                     class:canvas-dragging=move|| input.drag.with(|d|d.as_ref().is_some_and(|d|d.changed&&node_id.with_value(|id|*id==d.id)))
                                     style=move|| {let(x,y)=node_id.with_value(|id|input.point(id,base));format!("left:{x}px;top:{y}px;width:{}px",p.width)}
                                     title=tip
-                                    on:pointerdown:capture=move|e| node_id.with_value(|id|input.start(e,id,actual_width()))
+                                    on:pointerdown:capture=move|e| node_id.with_value(|id|input.start(e,id,base,actual_width()))
                                     on:pointermove:capture=move|e| input.update(e)
                                     on:pointerup:capture=move|e| input.complete(e,true)
                                     on:pointercancel:capture=move|e| input.complete(e,false)
@@ -747,18 +697,8 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                             input.suppress_click.set(false);
                                         } else {a.choose_node(node_id.get_value());}
                                     }
-                                    on:contextmenu:capture=move|e:MouseEvent| {
-                                        e.prevent_default(); input.show_menu(node_id.get_value(),e.client_x(),e.client_y());
-                                    }
-                                    on:keydown:capture=move|e:KeyboardEvent|{
-                                        if e.key()=="ContextMenu" || (e.shift_key() && e.key()=="F10") {
-                                            e.prevent_default();
-                                            if let Some(el)=e.current_target().and_then(|t|t.dyn_into::<Element>().ok()) {
-                                                let rect=el.get_bounding_client_rect();
-                                                input.show_menu(node_id.get_value(),rect.left() as i32,rect.bottom() as i32);
-                                            }
-                                        }
-                                    }>
+                                    on:contextmenu:capture=move|e|menu.pointer(node_id.get_value(),e)
+                                    on:keydown:capture=move|e|menu.keyboard(node_id.get_value(),e)>
                                     <strong><Icon name=if node.kind=="task"{"square-check"}else{"folder"}/><span>{node.title}</span></strong>
                                     <small data-status=node.status>{move||status(a.lang.get(),&state)}</small>
                                 </button>
@@ -796,19 +736,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                 <button class="icon-button" title=move||a.s(W::ZoomIn) aria-label=move||a.s(W::ZoomIn) on:click=move|_|{let n=(zoom_scale(actual_width(),a)*100.0).round() as i32;input.center_zoom((n+10).min(MAX_ZOOM));}><Icon name="plus"/></button>
                 <span></span><button class="icon-button" title=move||a.s(W::Fit) aria-label=move||a.s(W::Fit) on:click=move|_|input.fit(area.get_untracked())><Icon name="locate-fixed"/></button>
             </div>
-            {move||input.menu.get().map(|menu|view!{
-                <div class="canvas-menu-layer" on:pointerdown=move|_|input.close_menu(true)>
-                    <div class="canvas-menu" role="menu" aria-label=move||a.s(W::CanvasActions)
-                        style=format!("left:{}px;top:{}px",menu.x,menu.y)
-                        on:pointerdown=move|e|e.stop_propagation() on:keydown=move|e|input.menu_keys(e)>
-                        {[(W::CanvasComment,"plus"),(W::CanvasNotes,"pencil"),(W::CanvasDelete,"minus")].into_iter().enumerate().map(|(i,(label,icon))|{
-                            let node=menu.id.clone();
-                            view!{<button type="button" role="menuitem" class:is-danger=i==2 id=format!("canvas-menu-{i}")
-                                on:click=move|_|input.activate(i,&node)><Icon name=icon/>{move||a.s(label)}</button>}
-                        }).collect_view()}
-                    </div>
-                </div>
-            })}
+            <NodeMenu state=menu/>
         </section>
     }
 }
@@ -844,7 +772,12 @@ pub(crate) fn close_action(a: App) {
             .and_then(|w| w.tree(&p, &t))
             .is_some_and(|t| t.nodes.iter().any(|n| n.id == current.node()))
     }) {
-        focus_id(format!("canvas-node-{}", current.node()));
+        let prefix = if a.list.get_untracked() {
+            "list-node"
+        } else {
+            "canvas-node"
+        };
+        focus_id(format!("{prefix}-{}", current.node()));
     } else {
         focus_after_render(".actions .primary");
     }
@@ -978,6 +911,8 @@ mod tests {
             latest: (100, 100),
             scroll: (3000, 3000),
             origin: (15, -15),
+            base: (0, 0),
+            placement: None,
             scale: 1.5,
             changed: true,
         };

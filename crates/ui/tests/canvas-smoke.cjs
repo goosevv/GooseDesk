@@ -61,11 +61,12 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     const edgeBefore=await page.locator('.connection').evaluateAll(es=>es.map(e=>e.getAttribute('d')));
     await page.mouse.move(before.x+60,before.y+24);
     await page.mouse.down();
-    await page.mouse.move(before.x+102,before.y+47,{steps:6});
+    // Keep this baseline exercise inside the free 12px-gap corridor.
+    await page.mouse.move(before.x+90,before.y+47,{steps:6});
     await page.mouse.up();
     assert.ok((await tv.getAttribute('class')).includes('node'));
     const dragTo=await box(tv);
-    assert.ok(Math.abs(dragTo.x-before.x-42)<=2,JSON.stringify({before,dragTo}));
+    assert.ok(Math.abs(dragTo.x-before.x-30)<=2,JSON.stringify({before,dragTo}));
     assert.ok(Math.abs(dragTo.y-before.y-23)<=2,JSON.stringify({before,dragTo}));
     assert.ok((await android.getAttribute('class')).includes('selected'),'drag not a click selecting dragged node');
     const edgeAfter=await page.locator('.connection').evaluateAll(es=>es.map(e=>e.getAttribute('d')));
@@ -142,8 +143,8 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
        assert.ok(exported.ok());assert.ok(!(await exported.text()).includes('Настоящий комментарий для QA'));
     }
     await tv.focus(); await page.keyboard.press('Shift+F10');
-    await menu.waitFor(); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-0');
-    await page.keyboard.press('ArrowDown'); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-1');
+    await menu.waitFor(); await page.waitForFunction(()=>document.activeElement.getAttribute('aria-checked')==='true');
+    await page.keyboard.press('End'); await page.keyboard.press('ArrowUp'); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-1');
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.activeElement.name==='notes');
     await page.locator('textarea[name=notes]').fill('Заметка отдельно');

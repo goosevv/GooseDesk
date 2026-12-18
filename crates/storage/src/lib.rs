@@ -253,7 +253,7 @@ impl Store {
             "UPDATE workspace SET snapshot=?1, previous=NULL WHERE singleton=1",
             [serde_json::to_string(&previous)?],
         )?;
-        drop_deleted_baselines(&tx, &previous)?;
+        prune_removed_history(&tx, &previous, None)?;
         tx.commit()?;
         Ok(previous)
     }
@@ -417,7 +417,7 @@ fn commit_change(
             serde_json::to_string(before)?
         ],
     )?;
-    drop_deleted_baselines(tx, &next)?;
+    prune_removed_history(tx, &next, Some(before))?;
     Ok(next)
 }
 
@@ -515,8 +515,21 @@ fn load(conn: &Connection) -> Result<Workspace, StorageError> {
     Ok(serde_json::from_str(&data)?)
 }
 
-fn drop_deleted_baselines(tx: &Transaction<'_>, ws: &Workspace) -> Result<(), StorageError> {
-    let mut stmt = tx.prepare("SELECT project_id, tree_id FROM baselines")?;
+/// Keep a removed tree's history available to the in-place, one-step Undo.
+fn prune_removed_history(
+    tx: &Transaction<'_>,
+    current: &Workspace,
+    undo: Option<&Workspace>,
+) -> Result<(), StorageError> {
+    let active: HashSet<_> = std::iter::once(current)
+        .chain(undo)
+        .flat_map(|w| &w.projects)
+        .flat_map(|p| p.trees.iter().map(|tree| (p.id.as_str(), tree.id.as_str())))
+        .collect();
+    let mut stmt = tx.prepare(
+        "SELECT project_id, tree_id FROM baselines
+         UNION SELECT project_id, tree_id FROM checkpoints",
+    )?;
     let scopes = stmt
         .query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -524,9 +537,13 @@ fn drop_deleted_baselines(tx: &Transaction<'_>, ws: &Workspace) -> Result<(), St
         .collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
     for (project, tree) in scopes {
-        if ws.tree(&project, &tree).is_err() {
+        if !active.contains(&(project.as_str(), tree.as_str())) {
             tx.execute(
                 "DELETE FROM baselines WHERE project_id=?1 AND tree_id=?2",
+                params![project, tree],
+            )?;
+            tx.execute(
+                "DELETE FROM checkpoints WHERE project_id=?1 AND tree_id=?2",
                 params![project, tree],
             )?;
         }
@@ -693,6 +710,55 @@ mod tests {
         assert_eq!(reopened.undo(2).unwrap().projects, baseline.projects);
         drop(reopened);
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn deleting_project_undo_restores_history_and_prunes_only_after_undo_expires() {
+        let mut store = Store::in_memory(true).unwrap();
+        let start = store.workspace().unwrap();
+        let (p, t) = (&start.projects[0].id, &start.projects[0].trees[0].id);
+        let (other_p, other_t) = (&start.projects[1].id, &start.projects[1].trees[0].id);
+        store.set_baseline(p, t).unwrap();
+        store.set_baseline(other_p, other_t).unwrap();
+        let expected = store
+            .mutate_with_checkpoint(0, p, t, None, |mut ws| {
+                ws.projects[0].trees[0].nodes[0].notes = "Моя нотатка".into();
+                Ok(ws)
+            })
+            .unwrap();
+        let checkpoint = store.checkpoints(p, t).unwrap()[0].id.clone();
+        let mut deleting = expected.clone();
+        deleting.projects.remove(0);
+        let deleted = store.replace(deleting).unwrap();
+        assert!(store.export_data(p, t).is_err());
+        assert!(store.checkpoints(p, t).is_err());
+        assert!(matches!(store.undo(1), Err(StorageError::Conflict)));
+        assert_eq!(deleted.projects, expected.projects[1..]);
+        let restored = store.undo(2).unwrap();
+        assert_eq!(restored.revision, 3);
+        assert_eq!(restored.projects, expected.projects);
+        assert_eq!(
+            store.export_data(p, t).unwrap().1,
+            Some(start.projects[0].trees[0].clone())
+        );
+        assert_eq!(store.checkpoints(p, t).unwrap()[0].id, checkpoint);
+
+        let mut deleting_again = restored;
+        deleting_again.projects.remove(0);
+        let mut saved = store.replace(deleting_again).unwrap();
+        saved.projects[0].title = "Kept, edited".into();
+        store.replace(saved).unwrap();
+        let removed: u32 = store
+            .0
+            .query_row(
+                "SELECT COUNT(*) FROM (
+                SELECT project_id FROM baselines UNION ALL SELECT project_id FROM checkpoints
+            ) WHERE project_id=?1",
+                [p],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(removed, 0);
+        assert!(store.export_data(other_p, other_t).unwrap().1.is_some());
     }
     #[test]
     fn checkpoint_cap_and_guarded_attachment() {

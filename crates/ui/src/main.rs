@@ -6,6 +6,8 @@ mod icons;
 mod language_picker;
 mod locale;
 mod model;
+mod node_menu;
+mod project_actions;
 mod search;
 mod titlebar;
 mod update_control;
@@ -14,6 +16,7 @@ use icons::Icon;
 use leptos::prelude::*;
 use locale::{Lang, Word as W, kind, status, text};
 use model::{Node, Project, Tree, Workspace};
+use node_menu::NodeMenu;
 use serde_json::Value;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -22,7 +25,6 @@ use web_sys::{Blob, BlobPropertyBag, FormData, HtmlAnchorElement, HtmlFormElemen
 #[derive(Copy, Clone, PartialEq)]
 enum Dialog {
     Project,
-    RenameProject,
     Tree,
     RenameTree,
     Node,
@@ -56,6 +58,7 @@ struct App {
     folded: RwSignal<Vec<String>>,
     dialog: RwSignal<Option<Dialog>>,
     canvas_dialog: RwSignal<Option<canvas::NodeAction>>,
+    project_action: RwSignal<Option<project_actions::Action>>,
     canvas_comment_focus: RwSignal<Option<String>>,
     ai: RwSignal<bool>,
     tab: RwSignal<&'static str>,
@@ -106,6 +109,7 @@ impl App {
             folded: RwSignal::new(Vec::new()),
             dialog: RwSignal::new(None),
             canvas_dialog: RwSignal::new(None),
+            project_action: RwSignal::new(None),
             canvas_comment_focus: RwSignal::new(None),
             ai: RwSignal::new(false),
             tab: RwSignal::new("markdown"),
@@ -214,6 +218,14 @@ impl App {
         });
     }
     fn save(self, workspace: Workspace, select: Option<(String, String, String)>) {
+        self.save_with_focus(workspace, select, None);
+    }
+    fn save_with_focus(
+        self,
+        workspace: Workspace,
+        select: Option<(String, String, String)>,
+        return_focus: Option<String>,
+    ) {
         if !self.begin() {
             return;
         }
@@ -227,13 +239,22 @@ impl App {
                             .update(|folded| folded.retain(|id| id != &parent));
                         self.list.set(false);
                     }
+                    let project_before = self.project.get_untracked();
                     if let Some((p, t, n)) = select {
                         self.project.set(p);
                         self.tree.set(t);
                         self.node.set(n);
                     }
                     self.receive(saved);
-                    if self.canvas_dialog.get_untracked().is_some() {
+                    let is_project_action = self.project_action.get_untracked().is_some();
+                    let project_switched =
+                        is_project_action && project_before != self.project.get_untracked();
+                    if project_switched {
+                        project_actions::reset_scope(self);
+                    }
+                    if is_project_action {
+                        project_actions::close_action(self);
+                    } else if self.canvas_dialog.get_untracked().is_some() {
                         canvas::close_action(self);
                     } else {
                         self.close_dialog();
@@ -242,13 +263,19 @@ impl App {
                         focus_after_render(".node.selected");
                     }
                     self.notify(W::Saved);
-                    if self.ai.get_untracked() && self.tab.get_untracked() != "patch" {
-                        self.export();
+                    if !project_switched
+                        && self.ai.get_untracked()
+                        && self.tab.get_untracked() != "patch"
+                    {
+                        self.refresh_ai();
                     }
                 }
                 Err(error) => self.fail(error, W::Failed),
             }
             self.busy.set(false);
+            if let Some(id) = return_focus {
+                node_menu::focus_id(id);
+            }
         });
     }
     fn pick_project(self, id: String) {
@@ -532,7 +559,6 @@ impl App {
     fn close_dialog(self) {
         let target = match self.dialog.get_untracked() {
             Some(Dialog::Project) => ".rail-new",
-            Some(Dialog::RenameProject) => ".project-heading button",
             Some(Dialog::Tree) => ".tree-controls button:last-child",
             Some(Dialog::RenameTree) => ".tree-controls button:first-of-type",
             Some(Dialog::Node) => ".actions .primary",
@@ -567,6 +593,7 @@ fn Desk() -> impl IntoView {
                 && (event.key().eq_ignore_ascii_case("k") || event.code() == "KeyK")
                 && a.dialog.get_untracked().is_none()
                 && a.canvas_dialog.get_untracked().is_none()
+                && a.project_action.get_untracked().is_none()
                 && !a.daily_open.get_untracked()
                 && web_sys::window()
                     .and_then(|w| w.document())
@@ -585,23 +612,12 @@ fn Desk() -> impl IntoView {
         <div class="desk" class:sidebar-hidden=move||a.side.get() data-theme=move||if a.dark.get() {"dark"} else {"light"}>
             <aside class="sidebar" aria-label=move||a.s(W::Projects)>
                 <div class="wordmark caption-brand"><img src="/logo.svg" alt=""/><span>"GooseDesk"</span></div>
-                <div class="quiet sidebar-subtitle">{move||a.s(W::Personal)}</div>
                 <button class="search search-trigger" aria-label=move||a.s(W::OpenSearch) aria-keyshortcuts="Control+K Meta+K" on:click=move|_|a.open_finder()>
                     <Icon name="search"/><span>{move||a.s(W::Search)}</span><kbd>"Ctrl K"</kbd></button>
                 <daily::Trigger a/>
                 <div class="rail-heading"><span>{move||a.s(W::Projects)}</span><button class="icon-button" title=move||a.s(W::NewProject) aria-label=move||a.s(W::NewProject)
                     disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/></button></div>
-                <nav class="project-links">{move||{
-                    let current=a.project.get();
-                    let projects=a.ws.with(|w|w.as_ref().map(|w| w.projects.clone())).unwrap_or_default();
-                    projects.into_iter().map(|p|{
-                        let active=p.id==current;
-                        let total=p.trees.len();
-                        let id=p.id;
-                        view!{<button class="project-link" class:active=active aria-current=if active {"page"}else{"false"} on:click=move|_|a.pick_project(id.clone())>
-                            <Icon name="folder"/><span>{p.title}</span><small>{total}</small></button>}
-                    }).collect_view()
-                }}</nav>
+                <project_actions::Rail a/>
                 <button class="rail-new" disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button>
                 <div class="rail-bottom"><update_control::UpdateControl a/><language_picker::LanguagePicker a/></div>
             </aside>
@@ -618,7 +634,7 @@ fn Desk() -> impl IntoView {
                     let project=a.ws.with(|w|w.as_ref()?.projects.iter().find(|row|row.id==p).cloned());
                     match project {
                         Some(project)=>view!{<ProjectView a project/>}.into_any(),
-                        None=>view!{<section class="empty"><h1>{move||a.s(W::Start)}</h1><p>{move||a.s(W::EmptyProjects)}</p><button class="primary" on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button></section>}.into_any(),
+                        None=>view!{<section class="empty"><h1>{move||a.s(W::Start)}</h1><p>{move||a.s(W::EmptyProjects)}</p><button class="primary empty-new-project" on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button></section>}.into_any(),
                     }
                 }}
             </main>
@@ -626,6 +642,7 @@ fn Desk() -> impl IntoView {
             <Show when=move||a.dialog.get()==Some(Dialog::QuickChild)><daily::QuickChild a/></Show>
             <Show when=move||a.daily_open.get()><daily::DailyDialog a/></Show>
             <Show when=move||a.canvas_dialog.get().is_some()><canvas::ActionDialog a/></Show>
+            <Show when=move||a.project_action.get().is_some()><project_actions::ActionDialog a/></Show>
             <Show when=move||a.finder.get()><workspace_nav::Finder a/></Show>
         </div>
     }
@@ -694,7 +711,7 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
     let trees = project.trees;
     view! {
         <section class="project-head">
-            <div class="project-heading"><h1>{title}</h1><button class="icon-button" aria-label=move||a.s(W::RenameProject) title=move||a.s(W::RenameProject) disabled=move||a.busy.get()||a.preview.get().is_some() on:click=move|_|a.open_dialog(Dialog::RenameProject)><Icon name="pencil"/></button></div>
+            <div class="project-heading"><h1>{title}</h1><button class="icon-button" aria-label=move||a.s(W::RenameProject) title=move||a.s(W::RenameProject) disabled=move||a.busy.get()||a.preview.get().is_some() on:click=move|_|project_actions::open_action(a,a.project.get_untracked(),project_actions::Mode::Rename,true)><Icon name="pencil"/></button></div>
             <div class="actions">
                 <button class="secondary" aria-expanded=move||a.ai.get().to_string() disabled=move||a.tree.get().is_empty()
                     on:click=move|_|{ if a.ai.get_untracked(){a.clear_preview();a.ai.set(false);}else{a.ai.set(true);a.refresh_ai();} }><Icon name="clipboard-copy"/>{move||a.s(W::Ai)}</button>
@@ -742,19 +759,26 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
 fn List(a: App, tree: Tree) -> impl IntoView {
     let (mut positions, _, _) = model::graph(&tree.nodes);
     positions.sort_by_key(|p| (p.y, p.x));
+    let menu = node_menu::NodeMenuState::new(a);
     view! {<section class="node-list" aria-label=move||a.s(W::List)>
         {positions.into_iter().map(|p|{
             let id=p.node.id;
             let active=id.clone();
             let changed=id.clone();
+            let node=StoredValue::new(id);
             let status_value=p.node.status.clone();
-            view!{<button class="list-node" style=format!("--indent:{}px",(p.x-310).clamp(0,1692)/282*19)
+            view!{<button class="list-node" id=format!("list-node-{}",node.get_value()) style=format!("--indent:{}px",(p.x-310).clamp(0,1692)/282*19)
+                aria-haspopup=move||menu.enabled().then_some("menu")
+                aria-expanded=move||menu.enabled().then(||node.with_value(|id|menu.is_open(id)).to_string())
                 class:selected=move||a.node.with(|s|*s==active)
                 class:affected=move||a.preview.with(|v|v.as_ref().is_some_and(|c|c.affected_node_ids.iter().any(|x|*x==changed)))
-                on:click=move|_|a.choose_node(id.clone())>
+                on:contextmenu=move|e|menu.pointer(node.get_value(),e)
+                on:keydown=move|e|menu.keyboard(node.get_value(),e)
+                on:click=move|_|a.choose_node(node.get_value())>
                 <Icon name=if p.node.kind=="task"{"square-check"}else{"git-branch"}/><strong>{p.node.title}</strong>
                 <small data-status=p.node.status>{move||status(a.lang.get(),&status_value)}</small></button>}
         }).collect_view()}
+        <NodeMenu state=menu/>
     </section>}
 }
 #[component]
@@ -830,7 +854,6 @@ fn AiDrawer(a: App) -> impl IntoView {
 fn dialog_title(dialog: Dialog) -> W {
     match dialog {
         Dialog::Project => W::NewProject,
-        Dialog::RenameProject => W::RenameProject,
         Dialog::Tree => W::NewTree,
         Dialog::RenameTree => W::RenameTree,
         Dialog::Node => W::NewNode,
@@ -881,13 +904,6 @@ fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
             let pid = new.id.clone();
             w.projects.push(new);
             Some((pid, key, String::new()))
-        }
-        Dialog::RenameProject => {
-            let Some(proj) = w.projects.iter_mut().find(|x| x.id == p) else {
-                return;
-            };
-            proj.title = title;
-            None
         }
         Dialog::Tree => {
             let Some(proj) = w.projects.iter_mut().find(|x| x.id == p) else {
@@ -963,7 +979,6 @@ fn DialogView(a: App) -> impl IntoView {
         let is_node=mode==Dialog::Node || mode==Dialog::EditNode;
         let old=if mode==Dialog::EditNode{original.cloned()}else{None};
         let initial=match mode{
-            Dialog::RenameProject=>workspace.projects.iter().find(|v|v.id==p).map(|v|v.title.clone()).unwrap_or_default(),
             Dialog::RenameTree=>current.map(|v|v.title.clone()).unwrap_or_default(),
             Dialog::EditNode=>old.as_ref().map(|n|n.title.clone()).unwrap_or_default(),
             _=>String::new(),
@@ -991,7 +1006,7 @@ fn DialogView(a: App) -> impl IntoView {
                                     {["idea","milestone","task"].into_iter().map(|v|view!{<option value=v selected=v==kind_value>{move||kind(a.lang.get(),v)}</option>}).collect_view()}
                                 </select></label>
                                 <label class="field">{move||a.s(W::Status)}<select name="status">
-                                    {["todo","doing","done"].into_iter().map(|v|view!{<option value=v selected=v==status_value>{move||status(a.lang.get(),v)}</option>}).collect_view()}
+                                    {node_menu::NODE_STATUSES.into_iter().map(|v|view!{<option value=v selected=v==status_value>{move||status(a.lang.get(),v)}</option>}).collect_view()}
                                 </select></label>
                             </div>
                             <label class="field">{move||a.s(W::Parent)}<select name="parent">

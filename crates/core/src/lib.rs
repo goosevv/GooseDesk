@@ -64,6 +64,7 @@ pub enum Status {
     Todo,
     Doing,
     Done,
+    Frozen,
 }
 impl Kind {
     pub const fn as_str(self) -> &'static str {
@@ -80,6 +81,7 @@ impl Status {
             Self::Todo => "todo",
             Self::Doing => "doing",
             Self::Done => "done",
+            Self::Frozen => "frozen",
         }
     }
 }
