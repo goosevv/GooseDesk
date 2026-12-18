@@ -22,7 +22,7 @@ for arch in aarch64 x86_64; do
 done
 xcrun lipo -create "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/goosedesk" \
   "$CARGO_TARGET_DIR/x86_64-apple-darwin/release/goosedesk" -output "$app/Contents/MacOS/GooseDesk"
-xcrun lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/GooseDesk"
+xcrun lipo "$app/Contents/MacOS/GooseDesk" -verify_arch arm64 x86_64
 for n in 16 32 128 256 512; do
   sips -z "$n" "$n" apps/desktop/icons/icon.png --out "$stage/GooseDesk.iconset/icon_${n}x${n}.png" >/dev/null
   sips -z "$((n*2))" "$((n*2))" apps/desktop/icons/icon.png --out "$stage/GooseDesk.iconset/icon_${n}x${n}@2x.png" >/dev/null

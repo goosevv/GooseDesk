@@ -42,16 +42,25 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $wv=@($meta.packages | Where-Object name -eq webview2-com-sys)
           if ($wv.Count -ne 1) { throw 'Expected one pinned WebView2 crate' }
-          $stage=New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'goosedesk-stage')
+          $stage=(New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'goosedesk-stage')).FullName
           $app=Join-Path $meta.target_directory 'release/goosedesk.exe'
           Copy-Item -LiteralPath $app -Destination (Join-Path $stage 'GooseDesk.exe')
           Copy-Item -LiteralPath (Join-Path (Split-Path $wv[0].manifest_path) 'x64/WebView2Loader.dll') -Destination $stage
           Copy-Item -LiteralPath 'README.md' -Destination $stage
           Copy-Item -LiteralPath 'crates/ui/dist' -Recurse -Destination (Join-Path $stage 'web')
+          foreach ($payload in @('GooseDesk.exe','WebView2Loader.dll','README.md','web/index.html')) {
+            if (!(Test-Path -LiteralPath (Join-Path $stage $payload) -PathType Leaf)) { throw "Missing payload: $payload" }
+          }
           $nsis=Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
           if (!(Test-Path $nsis)) { choco install nsis --version=3.11 -y --no-progress; if ($LASTEXITCODE) {exit $LASTEXITCODE} }
           $candidate=Join-Path $env:RUNNER_TEMP 'GooseDesk-QA-Setup.exe'
-          & $nsis '/V3' '/WX' "/DAPP_VERSION=$version" "/DSTAGE_DIR=$($stage.FullName)" "/DOUTPUT_EXE=$candidate" '/DNATIVE_APP' '/DWITH_WEBVIEW2_LOADER' 'scripts/installer/GooseDesk.nsi'
+          # The shipping recipe is assembled with Linux MakeNSIS. Native Windows
+          # MakeNSIS requires backslashes in compile-time File directives.
+          $recipe=Join-Path $env:RUNNER_TEMP 'GooseDesk-WinQA.nsi'
+          $text=Get-Content -Raw -LiteralPath 'scripts/installer/GooseDesk.nsi'
+          $text.Replace('${STAGE_DIR}/web/*','${STAGE_DIR}\web\*').Replace('${STAGE_DIR}/','${STAGE_DIR}\') |
+            Set-Content -LiteralPath $recipe -Encoding utf8BOM
+          & $nsis '/V3' '/WX' "/DAPP_VERSION=$version" "/DSTAGE_DIR=$stage" "/DOUTPUT_EXE=$candidate" '/DNATIVE_APP' '/DWITH_WEBVIEW2_LOADER' $recipe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           @{version=$version;sha256=(Get-FileHash $candidate -Algorithm SHA256).Hash} | ConvertTo-Json | Set-Content (Join-Path $env:RUNNER_TEMP 'goosedesk-qa.json') -Encoding utf8
       - name: Run native install, window launch and clean uninstall

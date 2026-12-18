@@ -21,7 +21,7 @@ def main(archive):
         bundle = root / "GooseDesk.app"
         exe = bundle / "Contents/MacOS/GooseDesk"
         run("codesign", "--verify", "--strict", str(bundle))
-        run("xcrun", "lipo", "-verify_arch", "arm64", "x86_64", str(exe))
+        run("xcrun", "lipo", str(exe), "-verify_arch", "arm64", "x86_64")
         with (bundle / "Contents/Info.plist").open("rb") as f:
             info = plistlib.load(f)
         assert info["CFBundleExecutable"] == exe.name
