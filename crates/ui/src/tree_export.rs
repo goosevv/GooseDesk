@@ -438,7 +438,7 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
                     (from.x, from.y, from.width),
                     (to.x, to.y, to.width),
                 );
-                draw_edge(&ctx, points, &to.node.status, dark, line, Some(muted))?;
+                draw_edge(&ctx, points, &to.node.status, dark, Some(muted))?;
             }
         }
         for p in &positions {
@@ -446,7 +446,7 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
                 let (x0, y0, x1, y1) = (parent.x + parent.width, parent.y + 1, p.x, p.y + 1);
                 let bend = canvas::link_bend(x0, x1);
                 let points = [(x0, y0), (x0 + bend, y0), (x1 - bend, y1), (x1, y1)];
-                draw_edge(&ctx, points, &p.node.status, dark, line, None)?;
+                draw_edge(&ctx, points, &p.node.status, dark, None)?;
             }
         }
         // Cards must keep their solid borders, even when the last edge is dashed.
@@ -503,22 +503,18 @@ fn draw_edge(
     points: [(i32, i32); 4],
     status: &str,
     dark: bool,
-    regular: &str,
     arrow_color: Option<&str>,
 ) -> Result<()> {
     let stroke = match (dark, status) {
-        (false, "todo") => "#95601c",
+        (false, "todo") => "#896900",
         (true, "todo") => "#e7ba54",
-        (false, "doing") => "#287346",
-        (true, "doing") => "#75d493",
         (false, "frozen") => "#3a68a5",
         (true, "frozen") => "#8db8f6",
-        _ => regular,
+        (false, _) => "#287346",
+        (true, _) => "#75d493",
     };
-    let dash: &[f64] = match (arrow_color.is_some(), status) {
-        (true, "todo") => &[1.5, 5., 1.5, 12.],
-        (false, "todo") => &[1.5, 7.],
-        (true, _) => &[5., 5.],
+    let dash: &[f64] = match status {
+        "todo" | "doing" => &[4., 6.],
         _ => &[],
     };
     let dash = dash

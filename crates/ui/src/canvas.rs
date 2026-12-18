@@ -661,7 +661,6 @@ pub(crate) fn duplicate_position(
 pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoView {
     let positions = base_layout(&tree);
     let edges = connections::collect(&positions, &tree.links);
-    let many_connections = edges.len() > 180;
     let offsets = positions
         .iter()
         .filter_map(|p| read_offset(&tree.id, &p.node.id).map(|v| (p.node.id.clone(), v)))
@@ -737,7 +736,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                 on:scroll=move|_|input.remember_camera(actual_width())>
                 <div class="graph-space" style=move||{let b=area.get();let scale=zoom_scale(actual_width(),a);format!("width:{}px;height:{}px", f64::from(2*GUTTER+b.right)*scale, f64::from(2*GUTTER+b.bottom)*scale)}>
                     <div class="graph" node_ref=input.world style=move||{let b=area.get();let s=zoom_scale(actual_width(),a);let pad=scale_origin(s);format!("width:{}px;height:{}px;left:{pad}px;top:{pad}px;transform:scale({s})",b.right,b.bottom)}>
-                        <svg class="connections" class:many-connections=many_connections
+                        <svg class="connections"
                             width=move||area.get().right height=move||area.get().bottom aria-hidden="true">
                             {connections::render(a,input,edges)}
                             {link.preview()}

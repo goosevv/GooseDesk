@@ -64,23 +64,18 @@
 .parent-link-preview{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:4 4;opacity:.8;vector-effect:non-scaling-stroke;pointer-events:none}
 .parent-link-preview.valid{stroke-width:2.3;opacity:1}
 
-/* The destination card determines the status of both types of edge. */
-.canvas-map{--connection-planned:#95601c;--connection-active:#287346;--connection-frozen:#3a68a5}
-.desk[data-theme=dark] .canvas-map{--connection-planned:#e7ba54;--connection-active:#75d493;--connection-frozen:#8db8f6}
+/* The destination card determines both edge styles. The arrow identifies a supplementary link. */
+.canvas-map{--connection-planned:#896900;--connection-green:#287346;--connection-frozen:#3a68a5}
+.desk[data-theme=dark] .canvas-map{--connection-planned:#e7ba54;--connection-green:#75d493;--connection-frozen:#8db8f6}
 .canvas-map .connections .connection{animation:none;vector-effect:non-scaling-stroke}
-.canvas-map .connection[data-edge-status=todo]{stroke:var(--connection-planned);stroke-dasharray:1.5 7}
-.canvas-map .connection[data-edge-status=doing]{stroke:var(--connection-active)}
+.canvas-map .connection[data-edge-status=todo]{stroke:var(--connection-planned);stroke-dasharray:4 6}
+.canvas-map .connection:is([data-edge-status=doing],[data-edge-status=done]){stroke:var(--connection-green)}
+.canvas-map .connection[data-edge-status=doing]{stroke-dasharray:4 6}
 .canvas-map .connection[data-edge-status=frozen]{stroke:var(--connection-frozen)}
-.canvas-map .connection.supplementary-connection{stroke-dasharray:5 5}
-.canvas-map .connection.supplementary-connection[data-edge-status=todo]{stroke-dasharray:1.5 5 1.5 12}
 .canvas-map .supplementary-arrow{fill:var(--muted)}
-@keyframes goosedesk-planned-edge{to{stroke-dashoffset:-17}}
-@keyframes goosedesk-planned-supplementary-edge{to{stroke-dashoffset:-20}}
+@keyframes goosedesk-moving-edge{to{stroke-dashoffset:-20}}
 @media(prefers-reduced-motion:no-preference){
-  .canvas-map .connections:not(.many-connections) .connection[data-edge-status=todo]{
-    animation:goosedesk-planned-edge 1.8s linear infinite;
-  }
-  .canvas-map .connections:not(.many-connections) .connection.supplementary-connection[data-edge-status=todo]{
-    animation-name:goosedesk-planned-supplementary-edge;
+  .canvas-map .connections .connection:is([data-edge-status=todo],[data-edge-status=doing]){
+    animation:goosedesk-moving-edge 1.8s linear infinite;
   }
 }

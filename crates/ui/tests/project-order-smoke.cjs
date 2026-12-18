@@ -77,6 +77,9 @@ async function dragTo(page, source, target, side='before') {
     assert.equal(result.status(),200);
     await page.goto(first.url);
     await assertVisibleOrder(page,['a','b','c','d']);
+    assert.equal((await row(page,'a').innerText()).trim(),'First project','the sidebar must not show the two-tree count');
+    assert.equal((await row(page,'b').innerText()).trim(),'Identical titles','the sidebar must not show the one-tree count');
+    assert.equal(await grip(page,'a').isVisible(),true,'the reorder handle must remain available');
     await page.getByRole('combobox',{name:'Tree',exact:true}).selectOption('ta-more');
     await page.locator('#canvas-node-a-select').click();
     const active=async()=>{

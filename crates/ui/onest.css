@@ -12,7 +12,7 @@
 
 /* UI counters and language labels use Onest; prompts, JSON and keyboard
    shortcuts retain their existing monospaced styles. */
-.project-link small, .zoom-number, .update-link small,
+.zoom-number, .update-link small,
 .language-button small, .language-code {
   font-family: inherit;
   font-variant-numeric: tabular-nums;

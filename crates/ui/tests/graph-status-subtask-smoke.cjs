@@ -16,6 +16,8 @@ const node=(id,parent_id,title,status='todo')=>({id,parent_id,title,kind:'task',
 const links=[
   {id:'planned-arrow',source_id:'doing',target_id:'todo'},
   {id:'frozen-arrow',source_id:'todo',target_id:'frozen'},
+  {id:'active-arrow',source_id:'done',target_id:'doing'},
+  {id:'done-arrow',source_id:'doing',target_id:'done'},
 ];
 const seeded={revision:0,projects:[{id:'p',title:'Synthetic project',trees:[{id:'t',title:'Synthetic tree',nodes:[
   node('root',null,'Clicked parent','done'),
@@ -65,38 +67,49 @@ let browser;
       const r=getComputedStyle(e);
       return {stroke:r.stroke,dash:r.strokeDasharray,motion:r.animationName,iterations:r.animationIterationCount,width:r.strokeWidth};
     });
-    const categories=['todo','doing','done','frozen'];
-    const palette=await Promise.all(categories.map(async id=>{
-      const p=edge('parent',id);
-      assert.equal(await p.getAttribute('data-edge-status'),id);
-      assert.equal(await p.getAttribute('data-edge-source'),'root');
-      return style(p);
-    }));
-    assert.equal(new Set(palette.map(p=>p.stroke)).size,4);
-    assert.notEqual(palette[0].dash,'none');
-    assert.equal(palette[0].motion,reduced?'none':'goosedesk-planned-edge');
-    for(const p of palette.slice(1)){
-      assert.equal(p.motion,'none');
-      assert.equal(p.dash,'none');
+    const expected=lang==='ru'?{
+      todo:'rgb(137, 105, 0)',doing:'rgb(40, 115, 70)',done:'rgb(40, 115, 70)',frozen:'rgb(58, 104, 165)',
+    }:{
+      todo:'rgb(231, 186, 84)',doing:'rgb(117, 212, 147)',done:'rgb(117, 212, 147)',frozen:'rgb(141, 184, 246)',
+    };
+    const palette={};
+    for(const type of ['parent','supplementary']){
+      for(const [status,stroke] of Object.entries(expected)){
+        const link=edge(type,status);
+        const source=type==='parent'?'root':links.find(l=>l.target_id===status).source_id;
+        assert.equal(await link.getAttribute('data-edge-status'),status);
+        assert.equal(await link.getAttribute('data-edge-source'),source);
+        assert.equal(await link.getAttribute('marker-end'),type==='supplementary'?'url(#goosedesk-supplementary-arrow)':null);
+        const dashed=['todo','doing'].includes(status);
+        const moving=dashed&&!reduced;
+        const current=await style(link);
+        if(type==='parent')palette[status]=current;
+        assert.equal(current.stroke,stroke,`${lang} ${type} ${status}: color`);
+        assert.equal(current.dash,dashed?'4px, 6px':'none',`${lang} ${type} ${status}: line style`);
+        assert.equal(current.motion,moving?'goosedesk-moving-edge':'none',`${lang} ${type} ${status}: animation`);
+        if(moving){
+          assert.equal(current.iterations,'infinite');
+          const advances=await link.evaluate(async e=>{
+            const offset=getComputedStyle(e).strokeDashoffset;
+            for(let i=0;i<8;i++){
+              await new Promise(requestAnimationFrame);
+              if(getComputedStyle(e).strokeDashoffset!==offset)return true;
+            }
+            return false;
+          });
+          assert.equal(advances,true,`${lang} ${type} ${status}: actual dash movement`);
+        }
+      }
     }
     const planLink=edge('supplementary','todo');
     const blueLink=edge('supplementary','frozen');
-    assert.equal(await planLink.getAttribute('marker-end'),'url(#goosedesk-supplementary-arrow)');
-    assert.equal(await planLink.getAttribute('data-edge-source'),'doing');
-    const [ps,fs]=await Promise.all([style(planLink),style(blueLink)]);
-    assert.equal(ps.stroke,palette[0].stroke);
-    assert.equal(fs.stroke,palette[3].stroke);
-    assert.notEqual(ps.dash,palette[0].dash);
-    assert.notEqual(fs.dash,'none');
-    assert.equal(ps.motion,reduced?'none':'goosedesk-planned-supplementary-edge');
-    assert.equal(fs.motion,'none');
     await page.locator('#canvas-node-frozen').click();
     const selectedBlue=await style(edge('parent','frozen'));
-    assert.equal(selectedBlue.stroke,palette[3].stroke,'selection must not hide the target status');
-    assert.ok(Number.parseFloat(selectedBlue.width)>Number.parseFloat(palette[3].width));
+    assert.equal(selectedBlue.stroke,palette.frozen.stroke,'selection must not hide the target status');
+    assert.ok(Number.parseFloat(selectedBlue.width)>Number.parseFloat(palette.frozen.width));
     await page.getByRole('button',{name:zoomText,exact:true}).click();
     await page.locator('.zoom-number').getByText('110%',{exact:true}).waitFor();
-    assert.equal((await style(planLink)).stroke,ps.stroke);
+    assert.equal((await style(planLink)).stroke,palette.todo.stroke);
     assert.equal(await planLink.count(),1);
 
     const before=await ws();
@@ -151,7 +164,7 @@ let browser;
       await confirm.getByRole('button',{name:'Удалить',exact:true}).click();
       await confirm.waitFor({state:'hidden'});
       const deleted=await ws();
-      assert.deepEqual(deleted.projects[0].trees[0].links,[links[0]]);
+      assert.deepEqual(deleted.projects[0].trees[0].links,links.filter(l=>l.target_id!=='frozen'));
       await page.getByRole('button',{name:'Отменить действие',exact:true}).click();
       await blueLink.waitFor();
       assert.deepEqual((await ws()).projects[0].trees[0].links,links);
@@ -170,7 +183,7 @@ let browser;
     assert.deepEqual(errors,[]);
     await page.close();
   }
-  console.log('PASS: 4 statuses, parent/supplementary distinction, reduced motion, zoom, selection, fold, RU/UK/EN subtask context and Escape, create/cancel/focus, list retained, prune and undo linked endpoint.');
+  console.log('PASS: 4 exact statuses for both edge types, real dash movement, reduced motion, zoom, selection, fold, RU/UK/EN subtask context and Escape, create/cancel/focus, list retained, prune and undo linked endpoint.');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
   if(server.exitCode===null&&server.signalCode===null){const end=once(server,'exit');server.kill();await end;}

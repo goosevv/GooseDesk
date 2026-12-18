@@ -99,7 +99,7 @@ let browser;
     const png=readFileSync(await output.path());
     return {png,size:[png.readUInt32BE(16),png.readUInt32BE(20)]};
   };
-  const blue=[58,104,165], yellow=[149,96,28], inkMuted=[75,96,123];
+  const blue=[58,104,165], yellow=[137,105,0], green=[40,115,70], inkMuted=[75,96,123];
   await page.goto(url);
   await page.locator('#canvas-node-to').waitFor();
   const visible=page.locator('.supplementary-connection[data-edge-target="to"]');
@@ -111,7 +111,8 @@ let browser;
   const written=await ws();
   const actual=await full();
   assert.deepEqual(actual.size,sourceSize);
-  assert.ok(await count(actual.png,blue,edgeRegion)>80,'dashed line must paint genuinely blue pixels outside all cards and parent edges');
+  const bluePixels=await count(actual.png,blue,edgeRegion);
+  assert.ok(bluePixels>80,'the solid link must paint blue pixels outside all cards and parent edges');
   assert.ok(await count(actual.png,inkMuted,arrowRegion)>8,'direction arrow must paint pixels near the target-facing edge');
   assert.ok(await count(actual.png,yellow)>20,'the planned parent edge must render in amber');
   const cut=await crop();
@@ -130,6 +131,24 @@ let browser;
   assert.deepEqual(control.size,actual.size);
   assert.deepEqual(control.png,actual.png,'changing unrelated linked contents must leave the export identical');
 
+  // Compare the same isolated curve across statuses. Doing and done must
+  // both be green, but the dashed version must leave actual pixel gaps.
+  const paint=async(status,color)=>{
+    const state=await ws();
+    state.projects[0].trees[0].nodes.find(n=>n.id==='to').status=status;
+    await put(state);
+    await page.reload();
+    const output=await full();
+    assert.deepEqual(output.size,sourceSize);
+    return count(output.png,color,edgeRegion);
+  };
+  const done=await paint('done',green);
+  const doing=await paint('doing',green);
+  const planned=await paint('todo',yellow);
+  assert.ok(Math.abs(done-bluePixels)<12,'both static/solid statuses must fill the same curve');
+  assert.ok(doing>done*.35&&doing<done*.80,'doing must be green with visible dash gaps');
+  assert.ok(planned>done*.35&&planned<done*.80,'planned must be yellow with visible dash gaps');
+
   // Remove the saved local relation: geometry stays put but the proof pixels vanish.
   const unlinked=await ws();
   unlinked.projects[0].trees[0].links=[];
@@ -137,10 +156,10 @@ let browser;
   await page.reload();
   const without=await full();
   assert.deepEqual(without.size,actual.size);
-  assert.equal(await count(without.png,blue,edgeRegion),0);
+  assert.equal(await count(without.png,yellow,edgeRegion),0);
   assert.equal(await count(without.png,inkMuted,arrowRegion),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS: exact full PNG size, static destination-colored stroke and target arrow pixels, fragment pixels, folded map expanded in export, no foreign linked contents.');
+  console.log('PASS: exact full PNG size, all four static PNG status strokes, dash gaps, and target arrow pixels, fragment pixels, folded map expanded in export, no foreign linked contents.');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
   if(server.exitCode===null&&server.signalCode===null){const end=once(server,'exit');server.kill();await end;}

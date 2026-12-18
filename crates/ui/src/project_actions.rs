@@ -172,9 +172,9 @@ pub(super) fn Rail(a: App) -> impl IntoView {
             {move || {
                 let active = a.project.get();
                 let projects = a.ws.with(|w|w.as_ref().map(|w|w.projects.iter()
-                    .map(|p|(p.id.clone(),p.title.clone(),p.trees.len())).collect::<Vec<_>>())).unwrap_or_default();
+                    .map(|p|(p.id.clone(),p.title.clone())).collect::<Vec<_>>())).unwrap_or_default();
                 let count = projects.len();
-                projects.into_iter().enumerate().map(|(index,(id,title,trees))| {
+                projects.into_iter().enumerate().map(|(index,(id,title))| {
                     let id = StoredValue::new(id);
                     let selected = id.with_value(|p| p == &active);
                     view! {
@@ -211,7 +211,7 @@ pub(super) fn Rail(a: App) -> impl IntoView {
                                     show_menu(a,menu,id.get_value(),(rect.left()+12.0) as i32,rect.bottom() as i32);
                                 }
                             }>
-                            <Icon name="folder"/><span>{title}</span><small>{trees}</small>
+                            <Icon name="folder"/><span>{title}</span>
                         </button>
                         {if count>1 {Some(view! {
                             <span class="project-order-grip" aria-hidden="true"
