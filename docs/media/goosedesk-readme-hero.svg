@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="192" viewBox="0 0 1120 192" role="img" aria-labelledby="title">
+  <title id="title">GooseDesk</title>
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r=".75" fill="#394355"/>
+    </pattern>
+    <linearGradient id="panel">
+      <stop stop-color="#1A1E28"/>
+      <stop offset="1" stop-color="#171B23"/>
+    </linearGradient>
+    <linearGradient id="dot-fade">
+      <stop stop-color="#000"/>
+      <stop offset=".42" stop-color="#fff"/>
+    </linearGradient>
+    <mask id="fade" maskUnits="userSpaceOnUse" x="500" y="0" width="620" height="192">
+      <rect x="500" width="620" height="192" fill="url(#dot-fade)"/>
+    </mask>
+  </defs>
+  <rect x=".5" y=".5" width="1119" height="191" rx="14" fill="url(#panel)" stroke="#343D4D"/>
+  <path d="M512 2h591q15 0 15 15v158q0 15-15 15H512Z" fill="url(#dots)" mask="url(#fade)"/>
+  <rect x="51.5" y="59.5" width="73" height="73" rx="17" fill="#262E43" stroke="#46587C"/>
+  <g fill="#BEC9FF" transform="translate(65 71) scale(.67)">
+    <path fill-rule="evenodd" d="M3 22.2 13.3 17c1.5-5.1 5.2-8 10.8-8 7.6 0 12.1 4.7 12.1 12v13.3c0 4.5 2.4 6.7 6.5 6.7 3.1 0 5.1-1.3 7.6-4.5l6-7.6c.8-1 2-1.6 3.2-1.6H66a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-6.2l-5.3 6.5H66a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H48.2c-17.4 0-28.1-9-28.1-23.3V25.2l-7.5-.1L3 22.2Zm17.5-5.5a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 0 0-4.2 0Z"/>
+  </g>
+  <text x="150" y="114" fill="#F1F4FB" font-family="system-ui, Segoe UI, DejaVu Sans, sans-serif" font-size="51" font-weight="680" letter-spacing="-2.2">GooseDesk</text>
+  <g fill="none" stroke="#465571" stroke-width="1.4">
+    <path d="M676 96h61q24 0 24-24v-8q0-18 18-18h26"/>
+    <path d="M676 96h129"/>
+    <path d="M676 96h61q24 0 24 24v8q0 18 18 18h26"/>
+    <path d="M916 96h33q14 0 14-14v-3q0-14 14-14h9"/>
+    <path d="M916 96h33q14 0 14 14v3q0 14 14 14h9"/>
+  </g>
+  <circle cx="734" cy="96" r="3.5" fill="#7387BA"/>
+  <rect x="534.5" y="75.5" width="141" height="41" rx="8" fill="#293249" stroke="#667EB8"/>
+  <rect x="549" y="88" width="16" height="16" rx="4" fill="#455A88"/>
+  <path d="M553 93h8m-8 4h5" stroke="#CED9FF" stroke-width="1.25" stroke-linecap="round"/>
+  <path d="M576 93h63m-63 7h35" stroke="#9BAACC" stroke-width="2" stroke-linecap="round"/>
+  <rect x="805.5" y="30.5" width="110" height="31" rx="6" fill="#222936" stroke="#414F68"/>
+  <rect x="805.5" y="80.5" width="110" height="31" rx="6" fill="#273249" stroke="#7288C1"/>
+  <rect x="805.5" y="130.5" width="110" height="31" rx="6" fill="#222936" stroke="#414F68"/>
+  <circle cx="819" cy="46" r="3.25" fill="#7DD3B0"/>
+  <circle cx="819" cy="96" r="3.25" fill="#DFBE80"/>
+  <circle cx="819" cy="146" r="3.25" fill="#8CAAF2"/>
+  <path d="M831 46h52m-52 50h59m-59 50h45" stroke="#A9B7CF" stroke-width="2.1" stroke-linecap="round"/>
+  <rect x="986.5" y="53.5" width="81" height="23" rx="5" fill="#222936" stroke="#414F68"/>
+  <rect x="986.5" y="115.5" width="81" height="23" rx="5" fill="#222936" stroke="#414F68"/>
+  <path d="M999 65h41m-41 62h30" stroke="#899AB8" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

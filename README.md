@@ -1,16 +1,36 @@
-**English** · [Русский](README.ru.md) · [Українська](README.uk.md)
+<p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a></p>
 
-# <img src="apps/desktop/icons/icon.png" width="36" height="36" alt=""> GooseDesk
+<h1 align="center"><img src="docs/media/goosedesk-readme-hero.svg" alt="GooseDesk" width="960"></h1>
 
-A desktop map for projects that have outgrown a checklist. Break a goal into branches, keep the next step beside the task, and review AI suggestions before they change your plan. No GooseDesk account required.
+<p align="center"><strong>See the whole project. Know what to do next.</strong><br>Arrange goals, ideas and tasks on a desktop map. Share a branch with AI or keep the entire plan on your device.</p>
 
-**[Download for Windows x64](https://github.com/goosevv/GooseDesk/releases/latest)** · [Install](#install) · [Work with AI](#work-with-ai) · [Build from source](#build-from-source)
+<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/latest">Download for Windows x64</a></strong> · <a href="#install">Install</a> · <a href="#work-with-ai">Work with AI</a> · <a href="#build-from-source">Build from source</a></p>
 
-[![Watch a walkthrough of the English GooseDesk interface](docs/media/goosedesk-demo-en.webp)](docs/media/goosedesk-demo-en.mp4)
+<p align="center"><a href="docs/media/goosedesk-demo-en.mp4"><img src="docs/media/goosedesk-demo-en.webp" alt="Play the 25-second English demo. GooseDesk shows a launch plan on a dark project map." width="960"></a><br><a href="docs/media/goosedesk-demo-en.mp4">Watch in English · 25 sec · MP4, no sound</a></p>
 
-[Watch the 25-second demo in English (MP4, no sound)](docs/media/goosedesk-demo-en.mp4)
 
-## From a goal to its next step
+## Install
+
+1. Download the Windows installer (`GooseDesk-Setup-<version>-windows-x64.exe`) from **Assets** on the [latest release](https://github.com/goosevv/GooseDesk/releases/latest).
+2. Run it and open **GooseDesk** from the Start menu. Keep the default install location or choose a new or empty folder named `GooseDesk` on a local drive. The app opens in its own window and uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+3. Explore a sample project or start from an empty map. Use the language picker to switch from Russian to English or Ukrainian. Choose a bright, pale-blue light theme or a charcoal dark theme.
+
+**Version note:** Claude Code handoff, PNG export and right-clicking empty map space to add a card require **0.6.9 or later**. If **Latest** still shows 0.6.8, its installer does not include them.
+
+**macOS preview (13+).** The native preview targets Apple silicon and Intel. It has the local map and manual AI export, but not the Windows AI app integrations or in-app updater. It is not Developer ID signed or notarized. To try it, build it on a Mac using the [preview instructions](scripts/macos/README.md).
+
+**Updates.** Choose **Check for updates** in the app. GooseDesk checks the signed release information and only downloads and installs an update after you confirm. It keeps the install location and your projects. Versions 0.1–0.2 require one manual update; [older release channels and upgrade notes](scripts/README.md) are documented separately.
+
+**Backups.** On Windows, close GooseDesk and copy `%LOCALAPPDATA%\GooseDesk\workspace.sqlite` to back up your projects and restore points. Card positions and window settings are stored separately. There is no account-based sync; neither the local database nor exported files are encrypted by default.
+
+## What you can do with it
+
+- **Plan a release.** Split the work into branches for build, testing and launch. Track what’s active in **In progress** across projects, with the next step beside each task.
+- **Make sense of a big idea.** Right-click empty space to start a branch at the top level, then add subtasks as the idea takes shape. Move cards, pan the map and zoom in without changing the hierarchy.
+- **Share just what matters.** Send a PNG of one area, export the full map including collapsed branches, or copy Markdown from a single branch for a focused discussion.
+
+<details>
+<summary>Map controls and everyday shortcuts</summary>
 
 | On the map | What you can do |
 | :--- | :--- |
@@ -20,29 +40,28 @@ A desktop map for projects that have outgrown a checklist. Break a goal into bra
 | **Export the map** | Choose **Export tree** to download Markdown, the full PNG, or a PNG of a rectangular area. The full image includes collapsed branches and is independent of zoom. |
 | **Find a branch** | Press **Ctrl+K** to search projects, trees and cards. Selecting a result reveals its branch, even when its parents are collapsed. |
 
-## Install
-
-1. Open the [latest release](https://github.com/goosevv/GooseDesk/releases/latest) and download `GooseDesk-Setup-<version>-windows-x64.exe` under **Assets**.
-2. Run the installer. Keep the suggested location or choose a new or empty folder named `GooseDesk` on a local drive. Open **GooseDesk** from the Start menu.
-3. Explore the sample projects or create your own. The app starts in Russian; the language picker offers **English**, **Русский** and **Українська**. Choose a white and pale-blue light theme or a charcoal dark theme.
-
-The Windows app runs in its own window and needs [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), not an open browser tab. The Windows installer is the stable desktop download.
-
-**macOS preview (13+).** The native preview targets Apple silicon and Intel. It has the local map and manual AI export, but not the Windows AI app integrations or in-app updater. It is not Developer ID signed or notarized. To try it, build it on a Mac using the [preview instructions](scripts/macos/README.md).
-
-**Updates.** Choose **Check for updates** in the app. GooseDesk checks the signed release information and only downloads and installs an update after you confirm. It keeps the install location and your projects. Versions 0.1–0.2 require one manual update; [older release channels and upgrade notes](scripts/README.md) are documented separately.
-
-**Backups.** On Windows, close GooseDesk and copy `%LOCALAPPDATA%\GooseDesk\workspace.sqlite` to back up your projects and restore points. Card positions and window settings are stored separately. There is no account-based sync; neither the local database nor exported files are encrypted by default.
+</details>
 
 ## Work with AI
 
-**To edit the map:** Open **For AI** and choose **Entire tree** or **Selected branch**. Copy the Markdown for reference, or copy the editing prompt into your preferred AI chat and add a request, for example: *“Add a launch checklist to this branch with separate tasks for testing and release notes.”* Paste the returned JSON into GooseDesk. **Preview** shows what would change; **Apply** saves it and creates a restore point. GooseDesk rejects edits outside the chosen branch and edits based on an outdated revision. To share only what changed since a milestone, switch to **Entire tree**, set the baseline, and copy the change report later. Comments stay out of exports.
+You don’t need an AI account to use GooseDesk. The map and workspace data are local; you decide what to copy to an AI service or hand off to an installed app.
 
-**To work on code in Windows:** Right-click a card and choose **Open in Codex Desktop**. Pick the local Git project folder and review the draft. The card title is the *requested* chat name; **Notes** is the task, so write the actual instructions there. GooseDesk opens an unsent draft in Codex, not an existing conversation. You press **Send** there. The CLI connection is not required for this route. If the draft is too long for a link, copy it and open the folder-only draft instead.
+### Review changes before they touch the map
 
-**To open a card in Claude Code:** In Windows, choose **Open in Claude Code** from the card menu, check the folder and draft, and confirm. The [Code tab in Claude Desktop](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link) opens with the reviewed text. Confirm folder access and press **Send** in Claude when ready. This uses the installed desktop app, not Claude’s CLI; for a long draft, open the folder and paste the full text yourself.
+1. In **For AI**, choose **Entire tree** or **Selected branch**. Copy Markdown to share context, or copy the editing prompt and add your request: *“Add a launch checklist with tasks for testing and release notes.”*
+2. Paste the returned JSON. Choose **Preview** to see the proposed changes on the map. Stale revisions and edits outside the chosen branch are rejected.
+3. Choose **Apply** only when the changes look right. GooseDesk makes a restore point. To export changes since a milestone, set a baseline under **Entire tree** and copy the report later. Comments are excluded from exports.
 
-Choose the folder containing your code and its hidden `.git` directory, not the GooseDesk or Codex installation folder. For a new project, run `git init` inside the new folder before selecting it. A GitHub repository is not required.
+### Hand off a coding task from a card
+
+On Windows, right-click a card and choose a destination. Select the local project folder containing `.git`, not the app’s install folder. For a new folder, run `git init` before choosing it. You don’t need a GitHub repository.
+
+| Destination | What opens |
+| :--- | :--- |
+| **Open in Codex Desktop** | A new draft in the installed desktop app with the folder and reviewed text. GooseDesk does not open an existing conversation. This route does not require Codex CLI. |
+| **Open in Claude Code** | A new draft in the [Code tab of Claude Desktop](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link). Confirm folder access there. This route does not require Claude CLI. |
+
+The card’s **Notes** are the task; its title is a *requested* chat name. Review the text before opening either app, then press **Send** there yourself. If the prompt is too long for a link, open the folder only and paste the full text.
 
 **Prefer a terminal?** The optional Codex CLI integration supports the official Windows x64 npm package at version `0.179.0`. It can check the CLI connection and open a read-only terminal in the chosen project. [CLI setup, model selection and handoff limits](apps/desktop/CODEX_REVIEW.md).
 
