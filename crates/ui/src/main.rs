@@ -1,8 +1,11 @@
 mod api;
+mod canvas;
 mod icons;
+mod language_picker;
 mod locale;
 mod model;
 mod search;
+mod update_control;
 mod workspace_nav;
 use icons::Icon;
 use leptos::prelude::*;
@@ -27,7 +30,8 @@ struct App {
     ws: RwSignal<Option<Workspace>>,
     busy: RwSignal<bool>,
     error: RwSignal<String>,
-    notice: RwSignal<String>,
+    notice: RwSignal<Option<W>>,
+    notice_tick: RwSignal<u32>,
     project: RwSignal<String>,
     tree: RwSignal<String>,
     node: RwSignal<String>,
@@ -46,6 +50,7 @@ struct App {
     zoom: RwSignal<i32>,
     folded: RwSignal<Vec<String>>,
     dialog: RwSignal<Option<Dialog>>,
+    canvas_dialog: RwSignal<Option<canvas::NodeAction>>,
     ai: RwSignal<bool>,
     tab: RwSignal<&'static str>,
     exported: RwSignal<String>,
@@ -73,7 +78,8 @@ impl App {
             ws: RwSignal::new(None),
             busy: RwSignal::new(false),
             error: RwSignal::new(String::new()),
-            notice: RwSignal::new(String::new()),
+            notice: RwSignal::new(None),
+            notice_tick: RwSignal::new(0),
             project: RwSignal::new(String::new()),
             tree: RwSignal::new(String::new()),
             node: RwSignal::new(String::new()),
@@ -92,6 +98,7 @@ impl App {
             zoom: RwSignal::new(100),
             folded: RwSignal::new(Vec::new()),
             dialog: RwSignal::new(None),
+            canvas_dialog: RwSignal::new(None),
             ai: RwSignal::new(false),
             tab: RwSignal::new("markdown"),
             exported: RwSignal::new(String::new()),
@@ -177,7 +184,7 @@ impl App {
         }
         self.busy.set(true);
         self.error.set(String::new());
-        self.notice.set(String::new());
+        self.notice.set(None);
         true
     }
     fn load(self) {
@@ -211,8 +218,12 @@ impl App {
                         self.node.set(n);
                     }
                     self.receive(saved);
-                    self.close_dialog();
-                    self.notice.set(self.label(W::Saved).into());
+                    if self.canvas_dialog.get_untracked().is_some() {
+                        canvas::close_action(self);
+                    } else {
+                        self.close_dialog();
+                    }
+                    self.notify(W::Saved);
                     if self.ai.get_untracked() && self.tab.get_untracked() != "patch" {
                         self.export();
                     }
@@ -306,7 +317,7 @@ impl App {
                     .await
                     .is_ok()
                 {
-                    self.notice.set(self.label(W::Copied).into());
+                    self.notify(W::Copied);
                 } else {
                     self.error.set(self.label(W::Failed).into());
                 }
@@ -347,7 +358,7 @@ impl App {
                         Ok(w) => self.receive(w),
                         Err(e) => self.fail(e, W::Failed),
                     }
-                    self.notice.set(self.label(W::Saved).into());
+                    self.notify(W::Saved);
                     self.export();
                 }
                 Err(e) => self.fail(e, W::Failed),
@@ -415,7 +426,7 @@ impl App {
                         self.clear_preview();
                         self.patch.set(String::new());
                         self.receive(w);
-                        self.notice.set(self.label(W::Applied).into());
+                        self.notify(W::Applied);
                     }
                     Err(e) => self.fail(e, W::Failed),
                 }
@@ -447,7 +458,7 @@ impl App {
                 Ok(w) => {
                     self.preview.set(None);
                     self.receive(w);
-                    self.notice.set(self.label(W::Restored).into());
+                    self.notify(W::Restored);
                     if self.ai.get_untracked() && self.tab.get_untracked() != "patch" {
                         self.export();
                     }
@@ -456,6 +467,19 @@ impl App {
             }
             self.busy.set(false);
         });
+    }
+    fn notify(self, key: W) {
+        let tick = self.notice_tick.get_untracked().wrapping_add(1);
+        self.notice_tick.set(tick);
+        self.notice.set(Some(key));
+        leptos::leptos_dom::helpers::set_timeout(
+            move || {
+                if self.notice_tick.get_untracked() == tick {
+                    self.notice.set(None);
+                }
+            },
+            std::time::Duration::from_millis(2500),
+        );
     }
     fn choose_lang(self, lang: Lang) {
         self.lang.set(lang);
@@ -520,6 +544,11 @@ fn Desk() -> impl IntoView {
             if (event.ctrl_key() || event.meta_key())
                 && (event.key().eq_ignore_ascii_case("k") || event.code() == "KeyK")
                 && a.dialog.get_untracked().is_none()
+                && a.canvas_dialog.get_untracked().is_none()
+                && web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.query_selector(".update-dialog").ok().flatten())
+                    .is_none()
             {
                 event.prevent_default();
                 a.open_finder();
@@ -546,19 +575,20 @@ fn Desk() -> impl IntoView {
                     }).collect_view()
                 }}</nav>
                 <button class="rail-new" disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button>
-                <div class="rail-bottom"><a class="update-link" href="https://github.com/goosevv/GooseDesk/releases/latest" target="_blank" rel="noopener noreferrer" title=move||a.s(W::UpdateHelp)><Icon name="download"/><span>{move||a.s(W::Update)}</span><small>{concat!("v", env!("CARGO_PKG_VERSION"))}</small></a><div class="language-rail"><Icon name="globe"/><select aria-label=move||a.s(W::Language) prop:value=move||a.lang.get().code() on:change=move|e|a.choose_lang(Lang::parse(&event_target_value(&e)))>
-                    <option value="ru">"Русский"</option><option value="uk">"Українська"</option><option value="en">"English"</option></select></div></div>
+                <div class="rail-bottom"><update_control::UpdateControl a/><language_picker::LanguagePicker a/></div>
             </aside>
             <main class="body">
                 <header class="appbar">
                     <button class="icon-button" title=move||a.sidebar_label() aria-label=move||a.sidebar_label() on:click=move|_|a.side.update(|v|*v=!*v)><Icon name="panel-left-close"/></button>
                     <span class="quiet appbar-name">{move||a.s(W::Personal)}</span><span class="bar-spacer"></span>
+                    <span class="appbar-status" role="status" aria-live="polite" aria-atomic="true">
+                        {move||a.notice.get().map(|key|view!{<Icon name="check"/><span>{a.s(key)}</span>})}
+                    </span>
                     <button class="icon-button" title=move||a.s(W::Undo) aria-label=move||a.s(W::Undo) disabled=move||a.busy.get()||a.ws.get().is_none()||a.preview.get().is_some() on:click=move|_|a.undo()><Icon name="undo-2"/></button>
                     <button class="icon-button" title=move||a.s(W::Theme) aria-label=move||a.s(W::Theme) on:click=move|_|a.toggle_theme()>
                         {move|| if a.dark.get() {view!{<Icon name="sun"/>}}else{view!{<Icon name="moon"/>}}}
                     </button>
                 </header>
-                <div class="toast" role="status">{move||a.notice.get()}</div>
                 <Show when=move|| !a.error.get().is_empty()>
                     <div class="error" role="alert"><span>{move||a.error.get()}</span><button class="secondary" on:click=move|_|a.load()>{move||a.s(W::Retry)}</button><button class="icon-button" aria-label=move||a.s(W::Close) on:click=move|_|a.error.set(String::new())><Icon name="close"/></button></div>
                 </Show>
@@ -575,6 +605,7 @@ fn Desk() -> impl IntoView {
                 }}
             </main>
             <Show when=move||a.dialog.get().is_some()><DialogView a/></Show>
+            <Show when=move||a.canvas_dialog.get().is_some()><canvas::ActionDialog a/></Show>
             <Show when=move||a.finder.get()><workspace_nav::Finder a/></Show>
         </div>
     }
@@ -675,7 +706,7 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
                             let folded=a.folded.get();
                             let parents=tree.nodes.iter().filter_map(|n|n.parent_id.clone()).collect::<std::collections::HashSet<_>>();
                             model::hide_folded(&mut tree, &folded);
-                            view!{<Graph a tree parents/>}.into_any()
+                            view!{<canvas::Graph a tree parents/>}.into_any()
                         },
                         Some(_) => view!{<section class="empty mini"><Icon name="git-branch"/><p>{move||a.s(W::EmptyTree)}</p><button class="primary" on:click=move|_|a.open_dialog(Dialog::Node)><Icon name="plus"/>{move||a.s(W::NewNode)}</button></section>}.into_any(),
                         None => view!{<section class="empty mini"><button class="primary" on:click=move|_|a.open_dialog(Dialog::Tree)><Icon name="plus"/>{move||a.s(W::NewTree)}</button></section>}.into_any()
@@ -685,144 +716,6 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
             </div>
             <Show when=move||a.ai.get()><AiDrawer a/></Show>
         </div>
-    }
-}
-fn zoom_scale(width: i32, a: App) -> f64 {
-    let zoom = a.zoom.get();
-    if zoom == 0 {
-        // use the workspace's actual width rather than the full window width
-        let shown = web_sys::window()
-            .map(|w| {
-                w.document()
-                    .and_then(|d| d.query_selector(".map-grid").ok().flatten())
-                    .map(|e| e.client_width())
-                    .filter(|&n| n > 0)
-                    .unwrap_or_else(|| {
-                        let viewport = w
-                            .inner_width()
-                            .ok()
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1200.0) as i32;
-                        let rail = if viewport <= 650 || a.side.get_untracked() {
-                            0
-                        } else if viewport <= 1060 {
-                            198
-                        } else {
-                            246
-                        };
-                        let drawer = if viewport > 1060 && a.ai.get_untracked() {
-                            355
-                        } else {
-                            0
-                        };
-                        viewport - rail - drawer
-                    })
-            })
-            .unwrap_or(960);
-        ((shown - 48) as f64 / f64::from(width)).clamp(0.35, 1.0)
-    } else {
-        f64::from(zoom) / 100.0
-    }
-}
-#[component]
-fn Graph(a: App, tree: Tree, parents: std::collections::HashSet<String>) -> impl IntoView {
-    let (positions, width, height) = model::graph(&tree.nodes);
-    let root_y = positions
-        .iter()
-        .filter(|p| p.node.parent_id.is_none())
-        .map(|p| p.y)
-        .collect::<Vec<_>>();
-    let root = (root_y.iter().min().unwrap_or(&55) + root_y.iter().max().unwrap_or(&55)) / 2;
-    let idpos: std::collections::HashMap<String, (i32, i32, i32)> = positions
-        .iter()
-        .map(|p| (p.node.id.clone(), (p.x, p.y, p.width)))
-        .collect();
-    let paths = positions
-        .iter()
-        .map(|p| {
-            let (sx, sy) = p
-                .node
-                .parent_id
-                .as_ref()
-                .and_then(|id| idpos.get(id))
-                .map(|(x, y, w)| (x + w, *y + 1))
-                .unwrap_or((231, root + 1));
-            let x = p.x;
-            let y = p.y + 1;
-            let dx = (x - sx).unsigned_abs().clamp(12, 155) / 2;
-            let id = p.node.id.clone();
-            (
-                id,
-                format!(
-                    "M {sx} {sy} C {} {sy}, {} {y}, {x} {y}",
-                    sx + dx as i32,
-                    x - dx as i32
-                ),
-            )
-        })
-        .collect::<Vec<_>>();
-    let root_title = tree.title;
-    let root_tooltip = root_title.clone();
-    view! {
-        <section class="map-area">
-            <div class="map-grid" aria-label=move||a.s(W::Map)>
-                <div class="graph-space" style=move||{let scale=zoom_scale(width,a);format!("width:{}px;height:{}px",f64::from(width)*scale, f64::from(height)*scale)}>
-                    <div class="graph" style=move||format!("width:{width}px;height:{height}px;transform:scale({})",zoom_scale(width,a))>
-                        <svg class="connections" width=width height=height aria-hidden="true">
-                            {paths.into_iter().map(|(id,d)|view!{<path d=d class="connection" class:selected=move||a.node.with(|n|*n==id)/>}).collect_view()}
-                        </svg>
-                        <div class="graph-root" title=root_tooltip style=format!("left:35px;top:{root}px")><span><Icon name="git-branch"/>{move||a.s(W::Tree)}</span><strong>{root_title}</strong></div>
-                        {positions.into_iter().map(|p| {
-                            let node=p.node;
-                            let id=node.id.clone();
-                            let affected=id.clone();
-                            let select=id.clone();
-                            let state=node.status.clone();
-                            let nodekind=node.kind.clone();
-                            let tip=node.title.clone();
-                            let node_id=node.id.clone();
-                            let collapse=parents.contains(&node.id);
-                            let is_folded=a.folded.with_untracked(|items|items.contains(&node.id));
-                            let control_id=format!("fold-{}", node.id);
-                            let restore_focus=control_id.clone();
-                            view! {
-                                <button type="button" class="node" class:selected=move||a.node.with(|n|*n==select)
-                                    class:affected=move||a.preview.with(|v|v.as_ref().is_some_and(|c|c.affected_node_ids.iter().any(|x|*x==affected)))
-                                    style=format!("left:{}px;top:{}px;width:{}px",p.x,p.y,p.width)
-                                    title=tip on:click=move|_|a.choose_node(id.clone())>
-                                    <strong><Icon name=if nodekind=="task"{"square-check"}else{"folder"}/><span>{node.title}</span></strong>
-                                    <small data-status=node.status>{move||status(a.lang.get(),&state)}</small>
-                                </button>
-                                {collapse.then(||view!{
-                                   <button class="branch-fold" id=control_id style=format!("left:{}px;top:{}px", p.x+p.width-11,p.y-50)
-                                       title=move||a.s(if is_folded{W::Unfold}else{W::Fold}) aria-expanded=(!is_folded).to_string()
-                                       aria-label=move||a.s(if is_folded{W::Unfold}else{W::Fold})
-                                       on:click=move|_| {
-                                           a.folded.update(|items| if let Some(index)=items.iter().position(|i|*i==node_id) {items.remove(index);}else{items.push(node_id.clone());});
-                                           let id=restore_focus.clone();
-                                           if let Some(window)=web_sys::window() {
-                                               let on_frame=wasm_bindgen::closure::Closure::once_into_js(move|| {
-                                                   if let Some(element)=web_sys::window().and_then(|w|w.document()).and_then(|d|d.get_element_by_id(&id)).and_then(|e|e.dyn_into::<web_sys::HtmlElement>().ok()) {
-                                                       let _=element.focus();
-                                                   }
-                                               });
-                                               let _=window.request_animation_frame(on_frame.unchecked_ref());
-                                           }
-                                       }>
-                                      <Icon name=if is_folded{"plus"}else{"minus"}/>
-                                   </button>
-                                })}
-
-                            }
-                        }).collect_view()}
-                    </div>
-                </div>
-            </div>
-            <div class="zoom" aria-label=move||a.s(W::Map)><button class="icon-button" title=move||a.s(W::ZoomOut) aria-label=move||a.s(W::ZoomOut) on:click=move|_|{let n=(zoom_scale(width,a)*100.0) as i32;a.zoom.set((n-10).max(35));}><Icon name="minus"/></button>
-                <button class="zoom-number" title="100%" on:click=move|_|a.zoom.set(100)>{move||format!("{}%",(zoom_scale(width,a)*100.0).round() as i32)}</button>
-                <button class="icon-button" title=move||a.s(W::ZoomIn) aria-label=move||a.s(W::ZoomIn) on:click=move|_|{let n=(zoom_scale(width,a)*100.0) as i32;a.zoom.set((n+10).min(180));}><Icon name="plus"/></button>
-                <span></span><button class="icon-button" title=move||a.s(W::Fit) aria-label=move||a.s(W::Fit) on:click=move|_|a.zoom.set(0)><Icon name="locate-fixed"/></button></div>
-        </section>
     }
 }
 #[component]
@@ -860,7 +753,7 @@ fn Inspector(a: App) -> impl IntoView {
                             <div class="detail-state"><span>{move||kind(a.lang.get(), &kind_code)}</span><small data-status=status_color>{move||status(a.lang.get(),&status_code)}</small></div>
                         </div>
                         <div class="selected-next"><small class="quiet">{move||a.s(W::Next)}</small><p>{move||if next.is_empty(){a.s(W::NoDetails).into()}else{next.clone()}}</p>
-                        <span class="inspector-note">{node.notes}</span></div>
+                        <span class="inspector-note">{node.notes}</span><canvas::Comments a comments=node.comments/></div>
                         <button class="secondary" disabled=move||a.preview.get().is_some()||a.busy.get() on:click=move|_|a.open_dialog(Dialog::EditNode)><Icon name="pencil"/>{move||a.s(W::Edit)}</button>
                     }.into_any()
                 },
@@ -1015,6 +908,12 @@ fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
                 status: get("status"),
                 notes: get("notes"),
                 next_step: get("next_step"),
+                comments: tr
+                    .nodes
+                    .iter()
+                    .find(|old| old.id == id)
+                    .map(|old| old.comments.clone())
+                    .unwrap_or_default(),
             };
             match dialog {
                 Dialog::EditNode => {

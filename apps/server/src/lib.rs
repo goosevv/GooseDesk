@@ -27,6 +27,10 @@ struct App {
 }
 
 pub fn router(store: Store, web_dir: PathBuf, port: u16) -> Router {
+    router_with_extra(store, web_dir, port, Router::new())
+}
+
+pub fn router_with_extra(store: Store, web_dir: PathBuf, port: u16, extra: Router) -> Router {
     let state = App {
         store: Arc::new(Mutex::new(store)),
         port,
@@ -42,9 +46,10 @@ pub fn router(store: Store, web_dir: PathBuf, port: u16) -> Router {
         .route("/api/checkpoints/restore", post(restore_checkpoint))
         .route("/api/undo", post(undo))
         .fallback_service(ServeDir::new(web_dir))
+        .with_state(state.clone())
+        .merge(extra)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .layer(middleware::from_fn_with_state(state.clone(), guard))
-        .with_state(state)
+        .layer(middleware::from_fn_with_state(state, guard))
 }
 
 #[derive(Debug)]

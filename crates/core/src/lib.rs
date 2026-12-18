@@ -40,6 +40,14 @@ pub struct Node {
     pub notes: String,
     #[serde(default)]
     pub next_step: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<NodeComment>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NodeComment {
+    pub id: String,
+    pub text: String,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -191,6 +199,18 @@ impl Workspace {
                         return Err(invalid("Notes or next step exceed their size limits"));
                     }
                     text += node.title.len() + node.notes.len() + node.next_step.len();
+                    if node.comments.len() > 256 {
+                        return Err(invalid("A node can have at most 256 comments"));
+                    }
+                    for comment in &node.comments {
+                        use_id(&mut ids, &comment.id)?;
+                        if comment.text.trim().is_empty() || comment.text.len() > 8192 {
+                            return Err(invalid(
+                                "Comments must have 1–8192 bytes of nonempty text",
+                            ));
+                        }
+                        text += comment.text.len();
+                    }
                     if text > MAX_WORKSPACE_TEXT {
                         return Err(invalid("Workspace text exceeds its size limit"));
                     }
@@ -310,6 +330,7 @@ impl Workspace {
                         status,
                         notes: notes.into(),
                         next_step: next.into(),
+                        comments: Vec::new(),
                     })
                     .collect(),
                 }],
@@ -325,6 +346,32 @@ mod tests {
     #[test]
     fn demo_is_valid() {
         Workspace::demo().validate().unwrap();
+    }
+    #[test]
+    fn comments_are_compatible_with_old_database_records_and_validated() {
+        let mut legacy = serde_json::to_value(Workspace::demo()).unwrap();
+        assert!(
+            legacy["projects"][0]["trees"][0]["nodes"][0]
+                .get("comments")
+                .is_none()
+        );
+        let old = serde_json::from_value::<Workspace>(legacy.clone()).unwrap();
+        assert!(old.projects[0].trees[0].nodes[0].comments.is_empty());
+        legacy["projects"][0]["trees"][0]["nodes"][0]["comments"] =
+            serde_json::json!([{"id":"comment-1","text":"Перевірити ще раз"}]);
+        let new = serde_json::from_value::<Workspace>(legacy.clone()).unwrap();
+        new.validate().unwrap();
+        assert_eq!(
+            new.projects[0].trees[0].nodes[0].comments[0].text,
+            "Перевірити ще раз"
+        );
+        legacy["projects"][0]["trees"][0]["nodes"][0]["comments"][0]["text"] = "   ".into();
+        assert!(
+            serde_json::from_value::<Workspace>(legacy)
+                .unwrap()
+                .validate()
+                .is_err()
+        );
     }
     #[test]
     fn cycles_and_external_parents_are_rejected() {

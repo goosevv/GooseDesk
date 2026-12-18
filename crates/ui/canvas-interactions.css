@@ -1,0 +1,19 @@
+.canvas-map .map-grid{overflow-anchor:none}
+@media(min-width:651px){.canvas-map .map-grid{max-height:calc(100dvh - 178px)}}
+.canvas-map.canvas-editable .node{cursor:grab;touch-action:none;user-select:none}
+.canvas-map .node.canvas-dragging{cursor:grabbing;z-index:2;box-shadow:0 8px 24px var(--shadow)}
+.canvas-map .branch-fold,.canvas-map .zoom{z-index:3}
+.canvas-menu-layer{position:fixed;inset:0;z-index:5}
+.canvas-menu{position:fixed;display:grid;gap:3px;width:min(228px,calc(100vw - 8px));padding:5px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 25px var(--shadow)}
+.canvas-menu button{display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 8px;text-align:left;font-size:13px;border-radius:5px}
+.canvas-menu button:hover,.canvas-menu button:focus-visible{background:var(--selected)}
+.canvas-menu .is-danger{color:var(--danger);border-top:1px solid var(--line)}
+.canvas-action-target{font-size:14px;overflow-wrap:anywhere;color:var(--muted)}
+.canvas-delete-copy{display:grid;gap:8px;margin-top:14px}
+.canvas-delete-copy span{font-size:14px;color:var(--muted)}
+.canvas-dialog .canvas-danger{background:var(--danger);color:var(--card);border-color:var(--danger)}
+.canvas-action-error{margin-top:10px;color:var(--danger);font-size:13px}
+.canvas-comments{margin-top:8px;font-size:13px;min-width:0}
+.canvas-comments summary{cursor:pointer;color:var(--accent)}
+.canvas-comments ul{margin:5px 0 0;padding-inline-start:19px;max-height:112px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.canvas-comments li+li{margin-top:4px}

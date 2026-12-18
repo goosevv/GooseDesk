@@ -74,10 +74,14 @@ impl LocalService {
     }
 
     pub async fn serve(self) -> Result<(), RuntimeError> {
+        self.serve_with(axum::Router::new()).await
+    }
+
+    pub async fn serve_with(self, extra: axum::Router) -> Result<(), RuntimeError> {
         let socket = tokio::net::TcpListener::from_std(self.listener)?;
         axum::serve(
             socket,
-            crate::router(self.store, self.web, self.address.port()),
+            crate::router_with_extra(self.store, self.web, self.address.port(), extra),
         )
         .await?;
         Ok(())

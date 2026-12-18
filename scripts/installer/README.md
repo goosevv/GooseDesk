@@ -34,9 +34,10 @@ from the old browser version, close its **server window** as well. Closing
 the browser tab alone does not stop that server.
 The installer stages a new app payload before switching directories and
 avoids overwriting the installed server if Windows reports it locked. It does
-not forcibly stop the application or run any downloads. The app's update
-link opens the private GitHub release page in the browser. The browser may
-need a GitHub login with access to the repository; GooseDesk itself does not.
+not forcibly stop the application or run any downloads. The native update flow uses signed metadata from the public downloads
+repository. When explicitly confirmed, GooseDesk starts setup with a bounded
+wait for its own process to close. There are no repository credentials or
+background checks.
 
 The native app reuses `%LOCALAPPDATA%\GooseDesk\workspace.sqlite`, separate from
 the installed program files. Neither setup, upgrade, nor uninstall deletes

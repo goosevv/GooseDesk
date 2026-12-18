@@ -1,0 +1,155 @@
+// Run with Node after `trunk build --release` and `cargo build -p goosedesk-server`.
+// Like browser-smoke.cjs, use local Playwright/Chromium or override their paths.
+const assert=require('node:assert/strict');
+const { once }=require('node:events');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const { spawn }=require('node:child_process');
+const { chromium }=require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwright');
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'canvas-e2e-'));
+const root=path.resolve(__dirname,'../../..');
+const binary=process.env.GOOSEDESK_TEST_EXE || path.join(root,'target','debug',process.platform==='win32'?'goosedesk-server.exe':'goosedesk-server');
+const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GOOSEDESK_WEB_DIR:process.env.GOOSEDESK_TEST_WEB || path.join(root,'crates','ui','dist'),GOOSEDESK_SEED_DEMO:'1',GOOSEDESK_DB_PATH:path.join(home,'qa.sqlite')},stdio:['ignore','pipe','inherit']});
+(async()=>{
+  let timer;
+  const failed=new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(Error('Local test server did not start')),5000);
+    server.once('error',reject);
+    server.once('exit',code=>reject(Error('Local test server stopped: '+code)));
+  });
+  let line;
+  try { line=String((await Promise.race([once(server.stdout,'data'),failed]))[0]); }
+  finally { clearTimeout(timer); }
+  const url=line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+  assert.ok(url,'Missing loopback URL: '+line);
+  let options={headless:true};
+  if(process.env.GOOSEDESK_TEST_CHROMIUM_HELPER){
+    const helper=(await import(process.env.GOOSEDESK_TEST_CHROMIUM_HELPER)).default;
+    options={...options,executablePath:await helper.executablePath(),args:helper.args};
+  } else if(process.env.GOOSEDESK_TEST_CHROMIUM){
+    options={...options,executablePath:process.env.GOOSEDESK_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage']};
+  }
+  const browser=await chromium.launch(options);
+  try {
+    const page=await browser.newPage({viewport:{width:1536,height:950}}); page.setDefaultTimeout(5000);
+    const errors=[]; page.on('pageerror',e=>errors.push(String(e))); page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+    await page.goto(url);
+    const node=id=>page.locator('#canvas-node-'+id);
+    const tv=node('demo-tv'), android=node('demo-mobile');
+    await tv.waitFor();
+    const box=async loc=>{const b=await loc.boundingBox();assert.ok(b);return b;};
+    const W=()=>page.request.get(url+'/api/workspace').then(r=>r.json());
+    const state=async id=>(await W()).projects[0].trees[0].nodes.find(n=>n.id===id);
+    await android.click();
+    const before=await box(tv);
+    const edgeBefore=await page.locator('.connection').evaluateAll(es=>es.map(e=>e.getAttribute('d')));
+    await page.mouse.move(before.x+60,before.y+24);
+    await page.mouse.down();
+    await page.mouse.move(before.x+102,before.y+47,{steps:6});
+    await page.mouse.up();
+    assert.ok((await tv.getAttribute('class')).includes('node'));
+    const dragTo=await box(tv);
+    assert.ok(Math.abs(dragTo.x-before.x-42)<=2,JSON.stringify({before,dragTo}));
+    assert.ok(Math.abs(dragTo.y-before.y-23)<=2,JSON.stringify({before,dragTo}));
+    assert.ok((await android.getAttribute('class')).includes('selected'),'drag not a click selecting dragged node');
+    const edgeAfter=await page.locator('.connection').evaluateAll(es=>es.map(e=>e.getAttribute('d')));
+    assert.notDeepEqual(edgeBefore,edgeAfter);
+    assert.equal((await state('demo-tv')).parent_id,'demo-root');
+    assert.equal((await W()).revision,0);
+    await page.reload();
+    await tv.waitFor();
+    const persisted=await box(tv);
+    assert.ok(Math.abs(persisted.x-dragTo.x)<=2&&Math.abs(persisted.y-dragTo.y)<=2);
+    console.log('drag offset persisted, edges updated, no accidental click or hierarchy mutation');
+    // Drag a rightmost card far enough to expand map width while using Fit.
+    // The application must hold the current scale rather than shrink away from the pointer.
+    const far=node('demo-resume');
+    await page.locator('.zoom button').last().click();
+    const fitZoom=await page.locator('.zoom-number').textContent();
+    const right=await box(far);
+    await page.mouse.move(right.x+25,right.y+21);await page.mouse.down();
+    await page.mouse.move(Math.min(1525,right.x+170),right.y+22,{steps:8});await page.mouse.up();
+    assert.equal(await page.locator('.zoom-number').textContent(),fitZoom);
+
+
+    // First zoom near centre, then choose a top-offset node once both axes can scroll.
+    const grid=page.locator('.map-grid');
+    const g=await box(grid);
+    await page.mouse.move(g.x+g.width*.55,g.y+g.height*.45);
+    for(let i=0;i<5;i++){await page.mouse.wheel(0,-120);await page.waitForTimeout(45);}
+    await page.waitForFunction(()=>Number.parseInt(document.querySelector('.zoom-number').textContent)>100);
+    const measure=()=>page.locator('.graph').evaluate(el=>({w:el.offsetWidth,...el.getBoundingClientRect().toJSON()}));
+    const b=await measure();
+    const anchor={x:g.x+g.width*.67,y:g.y+g.height*.52};
+    function world(rect){const z=rect.width/rect.w;return{x:(anchor.x-rect.left)/z,y:(anchor.y-rect.top)/z};}
+    const old=world(b);
+    await page.mouse.move(anchor.x,anchor.y); await page.mouse.wheel(0,-120); await page.waitForTimeout(145);
+    const fresh=await measure(), after=world(fresh);
+    assert.ok(fresh.width>b.width);
+    assert.ok(Math.abs(after.x-old.x)<=2 && Math.abs(after.y-old.y)<=2,JSON.stringify({old,after,b,fresh}));
+    const z=await page.locator('.zoom-number').textContent();
+    await page.mouse.move(50,100);await page.mouse.wheel(0,120);await page.waitForTimeout(140);
+    assert.equal(await page.locator('.zoom-number').textContent(),z);
+    await page.locator('.zoom-number').click();
+    console.log('anchored wheel zoom and outside canvas isolation passed');
+
+    await tv.click({button:'right'});
+    const menu=page.getByRole('menu');
+    await menu.getByRole('menuitem',{name:'Добавить комментарий'}).click();
+    const dialog=page.locator('.canvas-dialog');
+    await dialog.locator('textarea').fill('Настоящий комментарий для QA');
+    await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal((await state('demo-tv')).comments[0].text,'Настоящий комментарий для QA');
+    await page.locator('.canvas-comments summary').click();
+    await page.getByText('Настоящий комментарий для QA',{exact:true}).waitFor();
+    await tv.focus(); await page.keyboard.press('Shift+F10');
+    await menu.waitFor(); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-0');
+    await page.keyboard.press('ArrowDown'); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-1');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.activeElement.name==='notes');
+    await page.locator('textarea[name=notes]').fill('Заметка отдельно');
+    await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+    await page.locator('.modal').waitFor({state:'hidden'});
+    assert.equal((await state('demo-tv')).notes,'Заметка отдельно');
+    assert.equal((await state('demo-tv')).comments[0].text,'Настоящий комментарий для QA');
+    console.log('right click + keyboard context, separate note/comment, and focus passed');
+
+    const del=async()=>{
+        await tv.click({button:'right'});
+        await menu.getByRole('menuitem',{name:'Удалить ветку'}).click();
+        await dialog.getByText('Узлов будет удалено: 2').waitFor();
+    };
+    await del(); await dialog.getByRole('button',{name:'Отмена'}).click();
+    assert.ok(await state('demo-resume'));
+    await del(); await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await state('demo-tv'),undefined);
+    assert.equal(await state('demo-resume'),undefined);
+    assert.ok(await state('demo-mobile'));
+    await page.getByRole('button',{name:'Отменить действие',exact:true}).click();
+    await tv.waitFor();
+    assert.ok(await state('demo-resume'));
+    assert.equal((await state('demo-tv')).notes,'Заметка отдельно');
+    assert.equal((await state('demo-tv')).comments.length,1);
+    console.log('confirm subtree count, cancel, safe delete, Undo passed');
+
+    await page.getByRole('button',{name:'Для ИИ',exact:true}).click();
+    await page.getByRole('button',{name:'Вставить правки',exact:true}).click();
+    await page.getByLabel('Вставьте JSON, который вернул ИИ').fill(JSON.stringify({base_revision:(await W()).revision,project_id:'demo-goosetv',tree_id:'demo-roadmap',operations:[{op:'update',id:'demo-tv',title:'Test Preview'}]}));
+    await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+    await page.locator('.node.affected').waitFor();
+    const previewBox=await box(tv);
+    await tv.click({button:'right'});assert.equal(await menu.count(),0);
+    await page.mouse.move(previewBox.x+30,previewBox.y+15);
+    await page.mouse.down();await page.mouse.move(previewBox.x+70,previewBox.y+25,{steps:4});await page.mouse.up();
+    const afterPreviewBox=await box(tv);
+    assert.equal(Math.round(afterPreviewBox.x),Math.round(previewBox.x));
+    assert.deepEqual(errors,[]);
+    console.log('preview guards and no console errors');
+  } finally{await browser.close();}
+})().catch(e=>{console.error(e.stack||e);process.exitCode=1;}).finally(async()=>{
+  if(server.exitCode===null && server.pid){server.kill();await once(server,'exit');}
+  fs.rmSync(home,{recursive:true,force:true});
+});

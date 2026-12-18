@@ -29,6 +29,11 @@ async function listening(){
   try {
     const context=await browser.newContext({viewport:{width:1440,height:930}});
     const page=await context.newPage(); page.setDefaultTimeout(5000); const errors=[];
+    async function chooseLanguage(label, choice) {
+      await page.getByRole("button",{name:label,exact:true}).click();
+      await page.getByRole("menuitemradio",{name:choice}).click();
+    }
+
     page.on("pageerror",e=>errors.push(String(e)));
     page.on("response",r=>{if(r.status()>=400) console.log("HTTP",r.status(),r.url())});
     await page.goto(url);
@@ -41,7 +46,7 @@ async function listening(){
     assert.equal(await page.locator(".desk").getAttribute("data-theme"),"dark");
     if(save)await page.screenshot({path:join(save,"atlas-dark.png"),animations:"disabled"});
     const toggle=page.getByRole("button",{name:"Свернуть ветку",exact:true}).last();
-    assert.equal(await page.getByRole("link",{name:/Проверить обновления/}).getAttribute("href"),"https://github.com/goosevv/GooseDesk/releases/latest");
+    assert.equal(await page.getByRole("button",{name:/Проверить обновления/}).getAttribute("aria-haspopup"),"dialog");
     await toggle.click();
     assert.ok((await page.locator(".node").count())<5);
     await page.getByRole("button",{name:"Развернуть ветку",exact:true}).click();
@@ -72,13 +77,13 @@ async function listening(){
     assert.equal((await W()).projects[0].trees[0].nodes.find(x=>x.id==="demo-resume").status,"todo");
     if(save)await page.screenshot({path:join(save,"atlas-ai-preview.png"),animations:"disabled"});
     const original=(await page.locator(".changes").textContent());
-    await page.getByRole("combobox",{name:"Язык",exact:true}).selectOption("en");
+    await chooseLanguage("Язык","EN English");
     await page.getByRole("button",{name:"Apply",exact:true}).waitFor();
     assert.notEqual(await page.locator(".changes").textContent(),original);
-    await page.getByRole("combobox",{name:"Language",exact:true}).selectOption("uk");
+    await chooseLanguage("Language","UK Українська");
     await page.getByRole("button",{name:"Застосувати",exact:true}).waitFor();
     assert.notEqual(await page.locator(".changes").textContent(),original);
-    await page.getByRole("combobox",{name:"Мова",exact:true}).selectOption("ru");
+    await chooseLanguage("Мова","RU Русский");
     await page.getByRole("button",{name:"Применить",exact:true}).click();
     await page.getByText("Правки применены",{exact:true}).waitFor();
     assert.equal((await W()).projects[0].trees[0].nodes.find(x=>x.id==="demo-resume").status,"doing");
@@ -133,9 +138,9 @@ async function listening(){
     await page.getByText("Проверка формы",{exact:true}).waitFor();
     let node=(await W()).projects[0].trees[0].nodes.find(x=>x.title==="QA ветка");
     assert.equal(node.parent_id,"demo-tv");
-    await page.getByRole("combobox",{name:"Язык",exact:true}).selectOption("uk");
+    await chooseLanguage("Язык","UK Українська");
     await page.getByRole("button",{name:"Нова гілка",exact:true}).waitFor();
-    await page.getByRole("combobox",{name:"Мова",exact:true}).selectOption("en");
+    await chooseLanguage("Мова","EN English");
     await page.getByRole("button",{name:"New branch",exact:true}).waitFor();
     await page.reload();
     await page.getByRole("button",{name:"New branch",exact:true}).waitFor();

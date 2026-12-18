@@ -26,9 +26,9 @@ The owner selected Atlas with the Editor export panel, light and dark themes, an
 - Each project can have multiple trees. Node identifiers do not change on rename or move. Preserve descendant identity and sibling order on subtree moves.
 - Parent edges cannot point outside the current tree or to a descendant. Optional cross-links do not redefine the parent hierarchy.
 - Stable, language-neutral type and status keys in data; translated labels in UI only.
-- Copy map: human-readable Markdown with stable IDs and the active revision. Scoped export omits out-of-branch content. Copy changes: explicit selected baseline, not the last copy operation. Prompt: selected tree or subtree plus supported patch format.
+- Copy map: human-readable Markdown with stable IDs and the active revision. Keep comment text out of AI exports. Scoped export omits out-of-branch content. Copy changes: explicit selected baseline, not the last copy operation. Prompt: selected tree or subtree plus supported patch format.
 - Import is a data operation, not execution: allowlisted edits only, schema and revision validation, no file or network commands. Preview changes without writing, apply only after the user confirms, and commit atomically with a revision-fenced undo path. Before AI changes, save a limited number of branch or tree checkpoints.
-- Never commit personal SQLite databases, exports, secrets, credentials, or private logs, including in a private repository. Local SQLite is not encrypted by default. No background calls to external AI or GitHub. The update button opens the private GitHub Releases page in an external tab; installed application data must survive an upgrade or uninstall.
+- Never commit personal SQLite databases, exports, secrets, credentials, or private logs, including in a private repository. Local SQLite is not encrypted by default. No background calls to external AI or GitHub. Only on explicit actions, the native updater consults the separate public installer channel, verifies signed metadata, then downloads and launches the verified package after user confirmation. Never put the signing private key, application source, or project data in that public distribution repository. Installed data must survive upgrades and uninstall.
 
 ## Before calling a change done
 

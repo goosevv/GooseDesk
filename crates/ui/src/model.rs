@@ -28,6 +28,13 @@ pub struct Node {
     pub notes: String,
     #[serde(default)]
     pub next_step: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<NodeComment>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct NodeComment {
+    pub id: String,
+    pub text: String,
 }
 impl Workspace {
     pub fn tree(&self, project: &str, tree: &str) -> Option<&Tree> {
@@ -191,6 +198,7 @@ mod tests {
             kind: "task".into(),
             notes: String::new(),
             next_step: String::new(),
+            comments: Vec::new(),
         }
     }
     #[test]

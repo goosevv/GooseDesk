@@ -3,6 +3,10 @@
 #[cfg(any(target_os = "windows", test))]
 mod nav;
 #[cfg(target_os = "windows")]
+mod update;
+#[cfg(any(target_os = "windows", test))]
+mod update_verify;
+#[cfg(target_os = "windows")]
 mod windows;
 
 #[cfg(target_os = "windows")]

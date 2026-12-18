@@ -250,6 +250,7 @@ mod tests {
             status: "todo".into(),
             notes: notes.into(),
             next_step: next.into(),
+            comments: Vec::new(),
         }
     }
 

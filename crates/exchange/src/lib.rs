@@ -106,6 +106,7 @@ pub fn preview(mut ws: Workspace, patch: &Patch) -> Result<Preview, ModelError> 
                     status: *status,
                     notes: notes.clone(),
                     next_step: next_step.clone(),
+                    comments: Vec::new(),
                 });
             }
             Operation::Move { id, parent_id } => {
@@ -444,6 +445,21 @@ fn diffs<'a>(before: &'a Tree, now: &'a Tree, lang: usize) -> Vec<Diff<'a>> {
                 ),
             });
         }
+        if prior.comments != node.comments {
+            out.push(Diff {
+                id: &node.id,
+                label: "update",
+                text: format!(
+                    "{}: «{}»",
+                    word([
+                        "Обновить комментарии",
+                        "Оновити коментарі",
+                        "Update comments"
+                    ]),
+                    node.title
+                ),
+            });
+        }
     }
     out
 }
@@ -573,8 +589,19 @@ pub fn changes_markdown(before: Option<&Tree>, now: &Tree) -> String {
         let node_changes: Vec<_> = touched
             .iter()
             .map(|id| {
+                let without_comments = |node: Option<&&Node>| {
+                    node.map(|node| {
+                        let mut value = serde_json::to_value(node).expect("serialize node");
+                        if let Some(object) = value.as_object_mut() {
+                            object.remove("comments");
+                        }
+                        value
+                    })
+                };
                 serde_json::json!({
-                    "id": id, "before": old_by_id.get(id), "after": new_by_id.get(id)
+                    "id": id,
+                    "before": without_comments(old_by_id.get(id)),
+                    "after": without_comments(new_by_id.get(id))
                 })
             })
             .collect();
@@ -635,6 +662,32 @@ pub fn prompt_scope(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_do_not_reveal_local_comments() {
+        let before = Workspace::demo();
+        let mut after = before.clone();
+        after.projects[0].trees[0].nodes[0]
+            .comments
+            .push(goosedesk_core::NodeComment {
+                id: "private-comment".into(),
+                text: "Never copy this private text".into(),
+            });
+        let new = &after.projects[0].trees[0];
+        let old = &before.projects[0].trees[0];
+        let delta = changes_markdown(Some(old), new);
+        assert!(delta.contains("Обновить комментарии"));
+        assert!(!delta.contains("Never copy this private text"));
+        let full = prompt(&after, &after.projects[0].id, &new.id).unwrap();
+        assert!(!full.contains("Never copy this private text"));
+        let preview = describe(old.clone(), after.clone(), &after.projects[0].id, &new.id).unwrap();
+        assert!(
+            preview
+                .changes_en
+                .iter()
+                .any(|change| change.contains("Update comments"))
+        );
+    }
 
     fn patch(operations: &str) -> Patch {
         serde_json::from_str(&format!(r#"{{"project_id":"demo-goosetv","tree_id":"demo-roadmap","base_revision":0,"operations":{operations}}}"#)).unwrap()

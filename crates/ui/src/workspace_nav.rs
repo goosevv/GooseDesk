@@ -258,7 +258,7 @@ impl App {
                 Ok(w) => {
                     self.clear_preview();
                     self.receive(w);
-                    self.notice.set(self.label(W::Restored).into());
+                    self.notify(W::Restored);
                     self.fetch_checkpoints();
                 }
                 Err(e) => self.fail(e, W::Failed),

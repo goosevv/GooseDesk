@@ -3,6 +3,7 @@
 Unicode true
 !include MUI2.nsh
 !include LogicLib.nsh
+!include FileFunc.nsh
 !include x64.nsh
 !include WinVer.nsh
 
@@ -78,6 +79,9 @@ LangString MissingRuntime ${LANG_UKRAINIAN} "Для GooseDesk потрібне �
 LangString AlreadyRunning ${LANG_ENGLISH} "Another GooseDesk setup is already open. Finish it first."
 LangString AlreadyRunning ${LANG_RUSSIAN} "Установщик GooseDesk уже открыт. Сначала закройте его."
 LangString AlreadyRunning ${LANG_UKRAINIAN} "Інсталятор GooseDesk вже відкрито. Спочатку закрийте його."
+LangString UpdateWait ${LANG_ENGLISH} "GooseDesk is still open. Close it, then run this installer again."
+LangString UpdateWait ${LANG_RUSSIAN} "GooseDesk ещё открыт. Закройте его и снова запустите установщик."
+LangString UpdateWait ${LANG_UKRAINIAN} "GooseDesk ще відкрито. Закрийте його й повторно запустіть інсталятор."
 LangString CloseServer ${LANG_ENGLISH} "Exit GooseDesk and close any old server window, then try again. The current app and projects have not been overwritten."
 LangString CloseServer ${LANG_RUSSIAN} "Закройте GooseDesk и окно сервера старой версии, затем попробуйте снова. Текущая программа и проекты не перезаписаны."
 LangString CloseServer ${LANG_UKRAINIAN} "Закрийте GooseDesk та вікно сервера попередньої версії, потім спробуйте ще раз. Поточну програму та проєкти не перезаписано."
@@ -139,6 +143,39 @@ Function RequireWebView2
 FunctionEnd
 !endif
 
+Function WaitForUpdatingApp
+  ${GetParameters} $3
+  ClearErrors
+  ${GetOptions} $3 "/GOOSEDESK_WAIT_PID=" $4
+  IfErrors no_wait
+  IntFmt $5 "%u" $4
+  ${If} $4 != $5
+  ${OrIf} $5 == 0
+    Goto failed_wait
+  ${EndIf}
+  ; Only wait for the native PID; no terminating or restarting processes.
+  System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r5) p .r6 ?e'
+  Pop $7
+  ${If} $6 = 0
+    ; ERROR_INVALID_PARAMETER indicates the requested PID already exited.
+    ${If} $7 = 87
+      Goto no_wait
+    ${EndIf}
+    Goto failed_wait
+  ${EndIf}
+  System::Call 'kernel32::WaitForSingleObject(p r6, i 30000) i .r7'
+  System::Call 'kernel32::CloseHandle(p r6)'
+  ${If} $7 = 0
+    Goto no_wait
+  ${EndIf}
+  failed_wait:
+  MessageBox MB_ICONEXCLAMATION|MB_OK "$(UpdateWait)" /SD IDOK
+  SetErrorLevel 3
+  Abort
+  no_wait:
+  ClearErrors
+FunctionEnd
+
 Function .onInit
   !insertmacro InitCommon
   ${IfNot} ${RunningX64}
@@ -149,6 +186,7 @@ Function .onInit
   ${EndIf}
   !ifdef NATIVE_APP
     Call RequireWebView2
+    Call WaitForUpdatingApp
   !endif
 FunctionEnd
 

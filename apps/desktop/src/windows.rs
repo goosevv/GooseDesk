@@ -29,8 +29,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // No invoke_handler, shell or opener plugin is registered.
         .setup(move |app| {
             let owner = app.handle().clone();
+            let update = crate::update::routes(owner.clone());
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = service.serve().await {
+                if let Err(error) = service.serve_with(update).await {
                     error_dialog(&format!(
                         "Локальное хранилище GooseDesk недоступно.\n\n{error}"
                     ));

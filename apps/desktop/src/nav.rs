@@ -1,6 +1,6 @@
 use url::Url;
 
-pub(crate) const RELEASES: &str = "https://github.com/goosevv/GooseDesk/releases/latest";
+pub(crate) const RELEASES: &str = "https://github.com/goosevv/GooseDesk-downloads/releases/latest";
 
 pub(crate) fn is_release(url: &Url) -> bool {
     url.as_str() == RELEASES
@@ -40,7 +40,7 @@ mod tests {
             "http://127.0.0.1:4319/api/workspace",
             "http://user@127.0.0.1:4319/",
             "http://127.0.0.1:4319/?hello",
-            "https://github.com/goosevv/GooseDesk/releases/latest",
+            "https://github.com/goosevv/GooseDesk-downloads/releases/latest",
             "file:///C:/Windows",
         ] {
             assert!(!nav(&Url::parse(value).unwrap(), &app), "{value}");
@@ -52,8 +52,8 @@ mod tests {
         let app = Url::parse("http://127.0.0.1:4319/").unwrap();
         assert!(is_release(&Url::parse(RELEASES).unwrap()));
         for value in [
-            "https://github.com/goosevv/GooseDesk/releases/latest?x=1",
-            "https://github.com/goosevv/GooseDesk/releases/latest/",
+            "https://github.com/goosevv/GooseDesk-downloads/releases/latest?x=1",
+            "https://github.com/goosevv/GooseDesk-downloads/releases/latest/",
             "https://github.com.evil.test/goosevv/GooseDesk/releases/latest",
         ] {
             assert!(!is_release(&Url::parse(value).unwrap()));
