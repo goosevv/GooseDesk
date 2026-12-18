@@ -1,6 +1,10 @@
 //! Project actions are keyed by the row's stable ID, never by its visible title.
+#[path = "project_order.rs"]
+mod order;
+
 use crate::{App, Icon, W, Workspace, focus_after_render, trap_tab};
 use leptos::prelude::*;
+use order::Reorder;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, KeyboardEvent, MouseEvent, SubmitEvent};
 
@@ -80,7 +84,7 @@ fn show_menu(a: App, menu: RwSignal<Option<Menu>>, id: String, x: i32, y: i32) {
     menu.set(Some(Menu {
         id,
         x: x.clamp(5, (viewport.0 - 222).max(5)),
-        y: y.clamp(5, (viewport.1 - 130).max(5)),
+        y: y.clamp(5, (viewport.1 - 206).max(5)),
     }));
     focus_id("project-menu-0".into());
 }
@@ -93,7 +97,7 @@ fn dismiss(menu: RwSignal<Option<Menu>>, restore: bool) {
     }
 }
 
-fn menu_keys(menu: RwSignal<Option<Menu>>, event: KeyboardEvent) {
+fn menu_keys(menu: RwSignal<Option<Menu>>, event: KeyboardEvent, up: bool, down: bool) {
     let key = event.key();
     if (event.ctrl_key() || event.meta_key()) && key.eq_ignore_ascii_case("k") {
         dismiss(menu, false);
@@ -105,7 +109,16 @@ fn menu_keys(menu: RwSignal<Option<Menu>>, event: KeyboardEvent) {
         dismiss(menu, true);
         return;
     }
-    let ids = ["project-menu-0", "project-menu-links", "project-menu-1"];
+    let ids: Vec<_> = [
+        Some("project-menu-0"),
+        Some("project-menu-links"),
+        up.then_some("project-menu-up"),
+        down.then_some("project-menu-down"),
+        Some("project-menu-1"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let current = event
         .target()
         .and_then(|el| el.dyn_into::<Element>().ok())
@@ -125,9 +138,18 @@ fn menu_keys(menu: RwSignal<Option<Menu>>, event: KeyboardEvent) {
 #[component]
 pub(super) fn Rail(a: App) -> impl IntoView {
     let menu = RwSignal::new(None::<Menu>);
+    let reorder = Reorder::new(a);
+    let _cancel_drag_on_blur =
+        leptos::leptos_dom::helpers::window_event_listener(leptos::ev::blur, move |_| {
+            reorder.cancel();
+        });
     // Escape works even between opening the layer and its next-frame focus.
     let _menu_shortcuts =
         leptos::leptos_dom::helpers::window_event_listener(leptos::ev::keydown, move |event| {
+            if event.key() == "Escape" && reorder.cancel() {
+                event.prevent_default();
+                return;
+            }
             if menu.with_untracked(Option::is_none) {
                 return;
             }
@@ -141,27 +163,47 @@ pub(super) fn Rail(a: App) -> impl IntoView {
             }
         });
     view! {
-        <nav class="project-links">
+        <nav class="project-links" class:project-is-reordering=move||reorder.dragging()
+            on:pointermove=move|event|reorder.move_pointer(event)
+            on:pointerup=move|event|reorder.finish(event)
+            on:pointercancel=move|event|reorder.cancel_pointer(event)
+            on:lostpointercapture=move|event|reorder.cancel_pointer(event)
+            on:scroll=move|event|reorder.update_scroll(event)>
             {move || {
                 let active = a.project.get();
                 let projects = a.ws.with(|w|w.as_ref().map(|w|w.projects.iter()
                     .map(|p|(p.id.clone(),p.title.clone(),p.trees.len())).collect::<Vec<_>>())).unwrap_or_default();
-                projects.into_iter().map(|(id,title,trees)| {
+                let count = projects.len();
+                projects.into_iter().enumerate().map(|(index,(id,title,trees))| {
                     let id = StoredValue::new(id);
                     let selected = id.with_value(|p| p == &active);
                     view! {
+                        <div class="project-order-row" class:project-has-grip={count>1}
+                            class:project-order-origin=move||id.with_value(|id|reorder.is_origin(id))
+                            data-order-edge=move||reorder.marker(index,count)>
                         <button type="button" class="project-link" class:active=selected
                             id=id.with_value(|id|format!("project-row-{id}"))
                             aria-current=if selected {"page"} else {"false"}
-                            aria-haspopup="menu" aria-keyshortcuts="Shift+F10 ContextMenu"
+                            aria-haspopup="menu" aria-keyshortcuts={if count>1 {
+                                "Shift+F10 ContextMenu Alt+ArrowUp Alt+ArrowDown"
+                            } else {"Shift+F10 ContextMenu"}}
                             aria-expanded=move||menu.with(|open|open.as_ref().is_some_and(|m|id.with_value(|id|*id==m.id))).to_string()
                             on:click=move|_|{ dismiss(menu,false); a.pick_project(id.get_value()); }
                             on:contextmenu:capture=move|event:MouseEvent|{
                                 event.prevent_default();
+                                reorder.cancel();
                                 show_menu(a,menu,id.get_value(),event.client_x(),event.client_y());
                             }
                             on:keydown:capture=move|event:KeyboardEvent|{
-                                if event.key()=="ContextMenu" || (event.shift_key()&&event.key()=="F10") {
+                                if event.alt_key() && !event.ctrl_key() && !event.meta_key() && !event.shift_key()
+                                    && matches!(event.key().as_str(), "ArrowUp" | "ArrowDown")
+                                {
+                                    event.prevent_default();
+                                    event.stop_propagation();
+                                    if !event.repeat() && menu.with_untracked(Option::is_none) {
+                                        id.with_value(|id|reorder.nudge(id,event.key()=="ArrowUp"));
+                                    }
+                                } else if event.key()=="ContextMenu" || (event.shift_key()&&event.key()=="F10") {
                                     event.prevent_default();
                                     event.stop_propagation();
                                     let Some(row)=event.current_target().and_then(|el|el.dyn_into::<Element>().ok()) else{return};
@@ -171,11 +213,26 @@ pub(super) fn Rail(a: App) -> impl IntoView {
                             }>
                             <Icon name="folder"/><span>{title}</span><small>{trees}</small>
                         </button>
+                        {if count>1 {Some(view! {
+                            <span class="project-order-grip" aria-hidden="true"
+                                id=id.with_value(|id|format!("project-grip-{id}"))
+                                class:project-order-blocked=move||!reorder.enabled()
+                                title=move||a.s(W::ReorderProjectHint)
+                                on:contextmenu=move|event:MouseEvent|{event.prevent_default();}
+                                on:pointerdown=move|event|{dismiss(menu,false);reorder.start(id.get_value(),event);}>
+                                <Icon name="grip-vertical"/>
+                            </span>
+                        })} else {None}}
+                        </div>
                     }
                 }).collect_view()
             }}
         </nav>
         {move || menu.get().map(|open| {
+            let (up,down)=a.ws.with(|workspace| workspace.as_ref().and_then(|w| {
+                let index=w.projects.iter().position(|p|p.id==open.id)?;
+                Some((index>0,index+1<w.projects.len()))
+            })).unwrap_or_default();
             let id=StoredValue::new(open.id);
             view! {
                 <div class="project-menu-layer" on:pointerdown=move|_|dismiss(menu,true)
@@ -184,7 +241,7 @@ pub(super) fn Rail(a: App) -> impl IntoView {
                         style:left=format!("{}px",open.x) style:top=format!("{}px",open.y)
                         on:pointerdown=move|e|e.stop_propagation()
                         on:contextmenu=move|e:MouseEvent|{e.prevent_default();e.stop_propagation();}
-                        on:keydown=move|e|menu_keys(menu,e)>
+                        on:keydown=move|e|menu_keys(menu,e,up,down)>
                         <button type="button" id="project-menu-0" role="menuitem" tabindex="-1"
                             on:click=move|_|{dismiss(menu,false);open_action(a,id.get_value(),Mode::Rename,false);}>
                             <Icon name="pencil"/>{move||a.s(W::RenameProject)}
@@ -193,6 +250,18 @@ pub(super) fn Rail(a: App) -> impl IntoView {
                             on:click=move|_|{dismiss(menu,false);open_action(a,id.get_value(),Mode::Links,false);}>
                             <Icon name="git-branch"/>{move||a.s(W::ProjectLinks)}
                         </button>
+                        {if up {Some(view!{
+                            <button type="button" id="project-menu-up" role="menuitem" tabindex="-1"
+                                on:click=move|_|{dismiss(menu,true);id.with_value(|id|reorder.nudge(id,true));}>
+                                <Icon name="arrow-up"/>{move||a.s(W::MoveProjectUp)}
+                            </button>
+                        })}else{None}}
+                        {if down {Some(view!{
+                            <button type="button" id="project-menu-down" role="menuitem" tabindex="-1"
+                                on:click=move|_|{dismiss(menu,true);id.with_value(|id|reorder.nudge(id,false));}>
+                                <Icon name="arrow-down"/>{move||a.s(W::MoveProjectDown)}
+                            </button>
+                        })}else{None}}
                         <button type="button" id="project-menu-1" role="menuitem" tabindex="-1" class="project-menu-danger"
                             on:click=move|_|{dismiss(menu,false);open_action(a,id.get_value(),Mode::Delete,false);}>
                             <Icon name="trash-2"/>{move||a.s(W::DeleteProject)}

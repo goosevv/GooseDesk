@@ -1,0 +1,11 @@
+.canvas-comments ul { padding-inline: 0 3px; list-style: none; }
+.comment-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 7px; align-items: start; padding: 3px 1px; }
+.comment-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-row .comment-delete { width: 28px; height: 28px; margin-block-start: -2px; }
+.comment-row .comment-delete .ico { width: 15px; height: 15px; }
+.comment-row .comment-delete:not(:disabled):hover { color: var(--danger); }
+.comment-confirm { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; align-items: center; padding: 5px 6px; background: var(--warn-bg); border: 1px solid var(--line); border-radius: 7px; }
+.comment-confirm > span { flex: 1 1 100%; color: var(--ink); }
+.comment-confirm button { min-height: 29px; font-size: 12px; padding: 4px 8px; }
+.comment-confirm .comment-delete-ok { color: var(--danger); }
+@media (pointer:coarse) { .comment-row .comment-delete { width: 40px; height: 40px; } }

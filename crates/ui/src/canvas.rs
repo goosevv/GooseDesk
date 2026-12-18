@@ -1,4 +1,5 @@
 //! Canvas geometry and gestures. Card body movement never changes logical parent links.
+pub(crate) mod connections;
 mod placement;
 mod reparent;
 
@@ -659,10 +660,8 @@ pub(crate) fn duplicate_position(
 #[component]
 pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoView {
     let positions = base_layout(&tree);
-    let idpos: HashMap<_, _> = positions
-        .iter()
-        .map(|p| (p.node.id.clone(), (p.x, p.y, p.width)))
-        .collect();
+    let edges = connections::collect(&positions, &tree.links);
+    let many_connections = edges.len() > 180;
     let offsets = positions
         .iter()
         .filter_map(|p| read_offset(&tree.id, &p.node.id).map(|v| (p.node.id.clone(), v)))
@@ -707,18 +706,6 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
             )
         })
     });
-    let edges = positions.with_value(|list| {
-        list.iter()
-            .filter_map(|p| {
-                let parent = p
-                    .node
-                    .parent_id
-                    .as_deref()
-                    .and_then(|id| idpos.get(id).map(|&(x, y, w)| (id.to_owned(), x, y, w)))?;
-                Some((p.node.id.clone(), (p.x, p.y), parent))
-            })
-            .collect::<Vec<_>>()
-    });
     let actual_width = move || {
         let b = area.get();
         (b.right - b.left).max(1)
@@ -750,17 +737,9 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                 on:scroll=move|_|input.remember_camera(actual_width())>
                 <div class="graph-space" style=move||{let b=area.get();let scale=zoom_scale(actual_width(),a);format!("width:{}px;height:{}px", f64::from(2*GUTTER+b.right)*scale, f64::from(2*GUTTER+b.bottom)*scale)}>
                     <div class="graph" node_ref=input.world style=move||{let b=area.get();let s=zoom_scale(actual_width(),a);let pad=scale_origin(s);format!("width:{}px;height:{}px;left:{pad}px;top:{pad}px;transform:scale({s})",b.right,b.bottom)}>
-                        <svg class="connections" width=move||area.get().right height=move||area.get().bottom aria-hidden="true">
-                            {edges.into_iter().map(|(id,base,parent)|{
-                                let active=id.clone();
-                                view!{<path d=move||{
-                                    let (x,y)=input.point(&id,base);
-                                    let (pid,sx,sy,w)=&parent;
-                                    let (sx,sy)=input.point(pid,(*sx,*sy));
-                                    let from=(sx+w,sy+1);
-                                    curve(from,(x,y+1))
-                                } class="connection" class:selected=move||a.node.with(|n|*n==active)/>}
-                            }).collect_view()}
+                        <svg class="connections" class:many-connections=many_connections
+                            width=move||area.get().right height=move||area.get().bottom aria-hidden="true">
+                            {connections::render(a,input,edges)}
                             {link.preview()}
                         </svg>
                         {positions.with_value(|points|points.clone()).into_iter().map(|p|{
@@ -924,6 +903,9 @@ fn commit_action(a: App, action: NodeAction, body: &str) {
             let parent = tree.nodes[i].parent_id.clone().unwrap_or_default();
             let remove = subtree(tree, &id);
             tree.nodes.retain(|n| !remove.contains(&n.id));
+            tree.links.retain(|link| {
+                !remove.contains(&link.source_id) && !remove.contains(&link.target_id)
+            });
             parent
         }
     };
@@ -981,26 +963,7 @@ pub(crate) fn ActionDialog(a: App) -> impl IntoView {
     }
 }
 
-#[component]
-pub(crate) fn Comments(a: App, node_id: String, comments: Vec<NodeComment>) -> impl IntoView {
-    let id = StoredValue::new(node_id);
-    (!comments.is_empty()).then(|| {
-        view! {
-            <details class="canvas-comments"
-                open=move||a.canvas_comment_focus.with(|focused|focused.as_ref().is_some_and(|value|id.with_value(|i|i==value)))>
-                <summary on:click:capture=move|event:MouseEvent|{
-                    // Own the disclosure state so a native toggle cannot race a bubble click.
-                    event.prevent_default();
-                    let node=id.get_value();
-                    a.canvas_comment_focus.update(|focused|{
-                        *focused=if focused.as_ref()==Some(&node){None}else{Some(node)};
-                    });
-                }>{move||a.s(W::CanvasComments)}" ("{comments.len()}")"</summary>
-                <ul>{comments.into_iter().map(|c|view!{<li>{c.text}</li>}).collect_view()}</ul>
-            </details>
-        }
-    })
-}
+pub(crate) use crate::comment_actions::Comments;
 
 #[cfg(test)]
 mod tests {

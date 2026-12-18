@@ -532,6 +532,20 @@ fn restore_snapshot(mut ws: Workspace, saved: &SavedCheckpoint) -> Result<Worksp
             &saved.tree.nodes,
             saved.sibling_order.as_deref(),
         );
+        let present: HashSet<_> = tree.nodes.iter().map(|n| n.id.as_str()).collect();
+        tree.links.retain(|link| {
+            let src = link.source_id.as_str();
+            let dst = link.target_id.as_str();
+            present.contains(src)
+                && present.contains(dst)
+                && !(restored_ids.contains(src) && restored_ids.contains(dst))
+        });
+        // A scoped checkpoint owns only edges with both ends inside its branch;
+        // paths outside it never become part of that snapshot.
+        tree.links.extend(saved.tree.links.iter().cloned());
+        // Restoring a branch can reinstate an older structural parent on its
+        // root, which may now duplicate a surviving cross-boundary link.
+        tree.prune_redundant_parent_links();
     } else {
         *tree = saved.tree.clone();
     }
@@ -725,6 +739,7 @@ mod tests {
         old.projects[0].trees[0].id = DEMO_TREE.into();
         old.projects[0].trees[0].title = OLD_DEMO_NAME.into();
         old.projects[0].trees.push(Tree {
+            links: Vec::new(),
             id: "hand-named-tree".into(),
             title: OLD_DEMO_NAME.into(),
             nodes: Vec::new(),
@@ -932,6 +947,7 @@ mod tests {
             notes: String::new(),
             next_step: String::new(),
             comments: Vec::new(),
+            linked_project_id: None,
         }
     }
 
@@ -957,6 +973,7 @@ mod tests {
                 id: "p".into(),
                 title: "P".into(),
                 trees: vec![Tree {
+                    links: Vec::new(),
                     id: "t".into(),
                     title: "T".into(),
                     nodes,
@@ -1173,5 +1190,146 @@ mod tests {
             Err(StorageError::CheckpointAttachment)
         ));
         assert_eq!(store.workspace().unwrap(), after);
+    }
+}
+
+#[cfg(test)]
+mod relationships_tests {
+    use super::*;
+
+    #[test]
+    fn deleting_project_keeps_the_reference_and_undo_can_resolve_it() {
+        let mut store = Store::in_memory(true).unwrap();
+        let mut linked = store.workspace().unwrap();
+        let target = linked.projects[1].id.clone();
+        linked.projects[0].trees[0].nodes[1].linked_project_id = Some(target.clone());
+        let linked = store.replace(linked).unwrap();
+        let mut removed = linked.clone();
+        removed.projects.retain(|p| p.id != target);
+        let removed = store.replace(removed).unwrap();
+        assert_eq!(
+            removed.projects[0].trees[0].nodes[1]
+                .linked_project_id
+                .as_deref(),
+            Some(target.as_str())
+        );
+        assert!(removed.projects.iter().all(|p| p.id != target));
+        let undone = store.undo(removed.revision).unwrap();
+        assert_eq!(undone.projects, linked.projects);
+    }
+
+    fn relation(id: &str, source: &str, target: &str) -> goosedesk_core::CardLink {
+        goosedesk_core::CardLink {
+            id: id.into(),
+            source_id: source.into(),
+            target_id: target.into(),
+        }
+    }
+
+    #[test]
+    fn invalid_duplicate_save_does_not_write_and_parent_promotion_undo_restores_edges() {
+        let mut store = Store::in_memory(true).unwrap();
+        let base = store.workspace().unwrap();
+        let mut invalid = base.clone();
+        invalid.projects[0].trees[0].links.push(relation(
+            "reject",
+            "demo-launch-root",
+            "demo-landing",
+        ));
+        assert!(store.replace(invalid).is_err());
+        assert_eq!(store.workspace().unwrap(), base);
+
+        let mut linked = base;
+        linked.projects[0].trees[0].links = vec![
+            relation("forward", "demo-copy", "demo-landing"),
+            relation("reverse", "demo-landing", "demo-copy"),
+            relation("unrelated", "demo-photos", "demo-copy"),
+        ];
+        let linked = store.replace(linked).unwrap();
+        let mut moved = linked.clone();
+        let tree = &mut moved.projects[0].trees[0];
+        tree.nodes[1].parent_id = Some("demo-copy".into());
+        tree.prune_redundant_parent_links();
+        let moved = store.replace(moved).unwrap();
+        assert_eq!(
+            moved.projects[0].trees[0]
+                .links
+                .iter()
+                .map(|l| l.id.as_str())
+                .collect::<Vec<_>>(),
+            ["reverse", "unrelated"]
+        );
+        assert_eq!(
+            store.undo(moved.revision).unwrap().projects,
+            linked.projects
+        );
+    }
+
+    #[test]
+    fn scoped_checkpoint_reinstates_parent_and_preserves_nonredundant_edges() {
+        let mut store = Store::in_memory(true).unwrap();
+        let base = store.workspace().unwrap();
+        let changed = store
+            .mutate_with_checkpoint(
+                base.revision,
+                "demo-launch",
+                "demo-launch-plan",
+                Some("demo-landing"),
+                |mut ws| {
+                    let tree = &mut ws.projects[0].trees[0];
+                    tree.nodes[1].parent_id = Some("demo-copy".into());
+                    tree.links = vec![
+                        relation("future_duplicate", "demo-launch-root", "demo-landing"),
+                        relation("reverse", "demo-landing", "demo-launch-root"),
+                        relation("unrelated", "demo-photos", "demo-copy"),
+                    ];
+                    Ok(ws)
+                },
+            )
+            .unwrap();
+        let checkpoints = store
+            .checkpoints("demo-launch", "demo-launch-plan")
+            .unwrap();
+        let id = &checkpoints[0].id;
+        let restored = store.restore_checkpoint(id, changed.revision).unwrap();
+        let tree = &restored.projects[0].trees[0];
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .find(|n| n.id == "demo-landing")
+                .unwrap()
+                .parent_id
+                .as_deref(),
+            Some("demo-launch-root")
+        );
+        assert_eq!(
+            tree.links.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["reverse", "unrelated"]
+        );
+        assert_eq!(
+            store.undo(restored.revision).unwrap().projects,
+            changed.projects
+        );
+    }
+
+    #[test]
+    fn undo_restores_removed_graph_edges_with_the_deleted_card() {
+        let mut store = Store::in_memory(true).unwrap();
+        let mut linked = store.workspace().unwrap();
+        let tree = &mut linked.projects[0].trees[0];
+        tree.links.push(goosedesk_core::CardLink {
+            id: "stable_link".into(),
+            source_id: "demo-copy".into(),
+            target_id: "demo-landing".into(),
+        });
+        let linked = store.replace(linked).unwrap();
+        let mut removed = linked.clone();
+        let tree = &mut removed.projects[0].trees[0];
+        tree.nodes.retain(|n| n.id != "demo-landing");
+        tree.links
+            .retain(|l| l.target_id != "demo-landing" && l.source_id != "demo-landing");
+        let removed = store.replace(removed).unwrap();
+        let undone = store.undo(removed.revision).unwrap();
+        assert_eq!(undone.projects, linked.projects);
     }
 }

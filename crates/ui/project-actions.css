@@ -31,3 +31,26 @@
 .project-folder-settings{margin:16px 0 0;padding-top:14px;border-top:1px solid var(--line)}
 .project-folder-settings h3{margin:0 0 5px;font-size:14px;font-weight:600}
 .project-folder-settings .secondary{margin-top:9px}
+
+/* Reordering lives on a separate grip, leaving the primary row a link-like action. */
+.project-links{grid-auto-rows:min-content;padding-block:2px}
+.project-order-row{position:relative;min-width:0;border-radius:8px}
+.project-order-row>.project-link{width:100%;min-width:0}
+.project-has-grip>.project-link{padding-inline-end:37px}
+.project-order-row>.project-link:focus-visible{outline-offset:-2px}
+.project-order-grip{
+  position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);
+  display:grid;place-items:center;width:28px;height:34px;border-radius:6px;
+  color:var(--muted);cursor:grab;touch-action:none;user-select:none;
+}
+.project-order-grip .ico{width:15px;height:15px;pointer-events:none}
+.project-order-grip:not(.project-order-blocked):hover{background:var(--hover-strong);color:var(--ink)}
+.project-order-blocked{cursor:default;opacity:.5}
+.project-is-reordering,.project-is-reordering :is(.project-link,.project-order-grip){cursor:grabbing;user-select:none}
+.project-order-origin>.project-link{opacity:.57}
+.project-order-row[data-order-edge=before]::after,.project-order-row[data-order-edge=after]::after{
+  content:"";position:absolute;inset-inline:3px;height:2px;border-radius:2px;
+  background:var(--accent);z-index:1;pointer-events:none;
+}
+.project-order-row[data-order-edge=before]::after{top:-2px}
+.project-order-row[data-order-edge=after]::after{bottom:-2px}

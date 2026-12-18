@@ -16,6 +16,8 @@ pub struct Tree {
     pub id: String,
     pub title: String,
     pub nodes: Vec<Node>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<CardLink>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Node {
@@ -30,6 +32,14 @@ pub struct Node {
     pub next_step: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<NodeComment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_project_id: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct CardLink {
+    pub id: String,
+    pub source_id: String,
+    pub target_id: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NodeComment {
@@ -55,6 +65,11 @@ impl Workspace {
     }
 }
 impl Tree {
+    pub(crate) fn remove_link_covered_by_parent(&mut self, parent: &str, child: &str) {
+        self.links
+            .retain(|l| l.source_id != parent || l.target_id != child);
+    }
+
     pub fn can_parent(&self, id: &str, candidate: &str) -> bool {
         let mut current = Some(candidate);
         for _ in 0..=self.nodes.len() {
@@ -199,6 +214,7 @@ mod tests {
             notes: String::new(),
             next_step: String::new(),
             comments: Vec::new(),
+            linked_project_id: None,
         }
     }
     #[test]
@@ -210,6 +226,7 @@ mod tests {
             node("d", None),
         ];
         let tree = Tree {
+            links: Vec::new(),
             id: "t".into(),
             title: "T".into(),
             nodes,

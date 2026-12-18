@@ -116,6 +116,7 @@ pub fn preview(mut ws: Workspace, patch: &Patch) -> Result<Preview, ModelError> 
                     notes: notes.clone(),
                     next_step: next_step.clone(),
                     comments: Vec::new(),
+                    linked_project_id: None,
                 });
             }
             Operation::Move { id, parent_id } => {
@@ -163,6 +164,9 @@ pub fn preview(mut ws: Workspace, patch: &Patch) -> Result<Preview, ModelError> 
             }
         }
     }
+    // Evaluate the final hierarchy, not any intermediate Move in the patch:
+    // shifting a card away and back must not drop a still-independent edge.
+    tree.prune_redundant_parent_links();
     describe(before, ws, &patch.project_id, &patch.tree_id)
 }
 
@@ -554,6 +558,7 @@ pub fn changes_markdown_scope(
         // The baseline may predate this branch. Compare with an empty branch
         // in that case; never look up a different branch.
         let mut prior = snapshot.detached_branch(root).unwrap_or_else(|_| Tree {
+            links: Vec::new(),
             id: current.id.clone(),
             title: current.title.clone(),
             nodes: Vec::new(),
@@ -573,6 +578,34 @@ pub fn changes_markdown_scope(
         prior
     });
     Ok(changes_markdown(prior.as_ref(), &current))
+}
+
+// This is an external AI export boundary, not the local storage schema.
+// Explicitly select public edit fields so newly added Node metadata cannot
+// flow to a copied diff without a deliberate export change.
+#[derive(Serialize)]
+struct AiExportNode<'a> {
+    id: &'a str,
+    parent_id: Option<&'a str>,
+    title: &'a str,
+    kind: Kind,
+    status: Status,
+    notes: &'a str,
+    next_step: &'a str,
+}
+
+impl<'a> From<&'a Node> for AiExportNode<'a> {
+    fn from(node: &'a Node) -> Self {
+        Self {
+            id: &node.id,
+            parent_id: node.parent_id.as_deref(),
+            title: &node.title,
+            kind: node.kind,
+            status: node.status,
+            notes: &node.notes,
+            next_step: &node.next_step,
+        }
+    }
 }
 
 pub fn changes_markdown(before: Option<&Tree>, now: &Tree) -> String {
@@ -637,19 +670,10 @@ pub fn changes_markdown(before: Option<&Tree>, now: &Tree) -> String {
         let node_changes: Vec<_> = touched
             .iter()
             .map(|id| {
-                let without_comments = |node: Option<&&Node>| {
-                    node.map(|node| {
-                        let mut value = serde_json::to_value(node).expect("serialize node");
-                        if let Some(object) = value.as_object_mut() {
-                            object.remove("comments");
-                        }
-                        value
-                    })
-                };
                 serde_json::json!({
                     "id": id,
-                    "before": without_comments(old_by_id.get(id)),
-                    "after": without_comments(new_by_id.get(id))
+                    "before": old_by_id.get(id).copied().map(AiExportNode::from),
+                    "after": new_by_id.get(id).copied().map(AiExportNode::from)
                 })
             })
             .collect();
@@ -931,5 +955,155 @@ mod tests {
         let prompt = prompt(&ws, "demo-launch", "demo-launch-plan").unwrap();
         assert!(prompt.contains("\"base_revision\":0"));
         assert!(prompt.contains("demo-landing"));
+    }
+}
+
+#[cfg(test)]
+mod relation_privacy_tests {
+    use super::*;
+
+    #[test]
+    fn external_ai_view_exports_only_explicit_fields_in_whole_and_branch_exports() {
+        const PROJECT: &str = "demo-launch";
+        const TREE: &str = "demo-launch-plan";
+        const CARD: &str = "demo-landing";
+        let mut workspace = Workspace::demo();
+        let private = &mut workspace.projects[1];
+        private.id = "fixture_external_project".into();
+        private.title = "Fixture external project title".into();
+        let tree = &mut workspace.projects[0].trees[0];
+        let card = &mut tree.nodes[1];
+        assert_eq!(card.id, CARD);
+        card.notes = "Fixture allowed old notes".into();
+        card.comments.push(goosedesk_core::NodeComment {
+            id: "fixture_private_comment".into(),
+            text: "Fixture private comment text".into(),
+        });
+        card.linked_project_id = Some("fixture_external_project".into());
+        tree.links.push(goosedesk_core::CardLink {
+            id: "fixture_private_edge".into(),
+            source_id: CARD.into(),
+            target_id: "demo-photos".into(),
+        });
+        let before = tree.clone();
+        tree.nodes[1].notes = "Fixture allowed new notes".into();
+        tree.nodes[1].title = "Fixture changed card title".into();
+        workspace.validate().unwrap();
+        let (_, after) = workspace.tree(PROJECT, TREE).unwrap();
+
+        for scope in [None, Some(CARD)] {
+            let delta = changes_markdown_scope(Some(&before), after, scope).unwrap();
+            let prompt = prompt_scope(&workspace, PROJECT, TREE, scope).unwrap();
+            let markdown = markdown_scope(&workspace, PROJECT, TREE, scope).unwrap();
+            for export in [&delta, &prompt, &markdown] {
+                for withheld in [
+                    "linked_project_id",
+                    "fixture_external_project",
+                    "Fixture external project title",
+                    "fixture_private_comment",
+                    "Fixture private comment text",
+                    "fixture_private_edge",
+                ] {
+                    assert!(!export.contains(withheld));
+                }
+                assert!(export.contains("Fixture changed card title"));
+                assert!(export.contains("Fixture allowed new notes"));
+                if scope.is_some() {
+                    assert!(!export.contains("demo-photos"));
+                }
+            }
+            let (_, json) = delta.split_once("~~~json\n").unwrap();
+            let value: serde_json::Value =
+                serde_json::from_str(json.trim_end().trim_end_matches("~~~")).unwrap();
+            let entry = value["nodes"].as_array().unwrap();
+            assert_eq!(entry.len(), 1);
+            assert_eq!(entry[0]["id"], CARD);
+            assert_eq!(entry[0]["before"]["notes"], "Fixture allowed old notes");
+            assert_eq!(entry[0]["after"]["notes"], "Fixture allowed new notes");
+            for key in ["before", "after"] {
+                let fields = entry[0][key].as_object().unwrap();
+                assert_eq!(
+                    fields.keys().map(String::as_str).collect::<HashSet<_>>(),
+                    HashSet::from([
+                        "id",
+                        "parent_id",
+                        "title",
+                        "kind",
+                        "status",
+                        "notes",
+                        "next_step"
+                    ])
+                );
+                assert_eq!(fields["id"], CARD);
+                if scope.is_some() {
+                    assert!(fields["parent_id"].is_null());
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod parent_promotion_tests {
+    use super::*;
+
+    #[test]
+    fn moving_to_supplemental_source_prunes_only_final_forward_duplicate() {
+        let mut ws = Workspace::demo();
+        ws.projects[0].trees[0].links = [
+            ("forward", "demo-copy", "demo-landing"),
+            ("reverse", "demo-landing", "demo-copy"),
+            ("unrelated", "demo-photos", "demo-landing"),
+        ]
+        .into_iter()
+        .map(|(id, source_id, target_id)| goosedesk_core::CardLink {
+            id: id.into(),
+            source_id: source_id.into(),
+            target_id: target_id.into(),
+        })
+        .collect();
+        ws.validate().unwrap();
+        let move_to = |parent: &str| Operation::Move {
+            id: "demo-landing".into(),
+            parent_id: Some(parent.into()),
+        };
+        let mut patch = Patch {
+            base_revision: 0,
+            project_id: "demo-launch".into(),
+            tree_id: "demo-launch-plan".into(),
+            scope_node_id: None,
+            operations: vec![
+                move_to("demo-copy"),
+                move_to("demo-launch-root"),
+                Operation::Update {
+                    id: "demo-photos".into(),
+                    title: Some("Review photos".into()),
+                    status: None,
+                    notes: None,
+                    next_step: None,
+                },
+            ],
+        };
+        let same_parent = preview(ws.clone(), &patch).unwrap().workspace;
+        assert_eq!(
+            same_parent.projects[0].trees[0].links,
+            ws.projects[0].trees[0].links
+        );
+        patch.operations = vec![move_to("demo-copy")];
+        let next = preview(ws, &patch).unwrap().workspace;
+        let tree = &next.projects[0].trees[0];
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .find(|n| n.id == "demo-landing")
+                .unwrap()
+                .parent_id
+                .as_deref(),
+            Some("demo-copy")
+        );
+        assert_eq!(
+            tree.links.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["reverse", "unrelated"]
+        );
     }
 }

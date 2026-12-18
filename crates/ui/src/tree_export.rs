@@ -427,25 +427,30 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
         let y_offset = PADDING + HEAD - top;
         ctx.translate(x_offset, y_offset)?;
         let lookup: HashMap<_, _> = positions.iter().map(|p| (p.node.id.as_str(), p)).collect();
-        ctx.set_stroke_style_str(line);
         ctx.set_line_width(2.);
         ctx.set_line_cap("round");
-        for p in &positions {
-            if let Some(parent) = p.node.parent_id.as_deref().and_then(|id| lookup.get(id)) {
-                let ix = parent.x + parent.width;
-                let bend = f64::from(canvas::link_bend(ix, p.x));
-                let (x0, y0, x1, y1) = (
-                    f64::from(ix),
-                    f64::from(parent.y),
-                    f64::from(p.x),
-                    f64::from(p.y),
+        for link in &tree.links {
+            if let (Some(from), Some(to)) = (
+                lookup.get(link.source_id.as_str()),
+                lookup.get(link.target_id.as_str()),
+            ) {
+                let points = canvas::connections::supplementary_curve(
+                    (from.x, from.y, from.width),
+                    (to.x, to.y, to.width),
                 );
-                ctx.begin_path();
-                ctx.move_to(x0, y0);
-                ctx.bezier_curve_to(x0 + bend, y0, x1 - bend, y1, x1, y1);
-                ctx.stroke();
+                draw_edge(&ctx, points, &to.node.status, dark, line, Some(muted))?;
             }
         }
+        for p in &positions {
+            if let Some(parent) = p.node.parent_id.as_deref().and_then(|id| lookup.get(id)) {
+                let (x0, y0, x1, y1) = (parent.x + parent.width, parent.y + 1, p.x, p.y + 1);
+                let bend = canvas::link_bend(x0, x1);
+                let points = [(x0, y0), (x0 + bend, y0), (x1 - bend, y1), (x1, y1)];
+                draw_edge(&ctx, points, &p.node.status, dark, line, None)?;
+            }
+        }
+        // Cards must keep their solid borders, even when the last edge is dashed.
+        ctx.set_line_dash(&js_sys::Array::new().into())?;
         for p in &positions {
             let (x, y, w) = (
                 f64::from(p.x),
@@ -489,6 +494,58 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
     };
     draw().map_err(|_| W::ExportFailed)?;
     Ok(bitmap)
+}
+
+/// Raster equivalents of the map's status colors and dash patterns. There is
+/// no animation in a PNG; only the current tree's local endpoints are drawn.
+fn draw_edge(
+    ctx: &Context,
+    points: [(i32, i32); 4],
+    status: &str,
+    dark: bool,
+    regular: &str,
+    arrow_color: Option<&str>,
+) -> Result<()> {
+    let stroke = match (dark, status) {
+        (false, "todo") => "#95601c",
+        (true, "todo") => "#e7ba54",
+        (false, "doing") => "#287346",
+        (true, "doing") => "#75d493",
+        (false, "frozen") => "#3a68a5",
+        (true, "frozen") => "#8db8f6",
+        _ => regular,
+    };
+    let dash: &[f64] = match (arrow_color.is_some(), status) {
+        (true, "todo") => &[1.5, 5., 1.5, 12.],
+        (false, "todo") => &[1.5, 7.],
+        (true, _) => &[5., 5.],
+        _ => &[],
+    };
+    let dash = dash
+        .iter()
+        .copied()
+        .map(JsValue::from_f64)
+        .collect::<js_sys::Array>();
+    ctx.set_line_dash(&dash.into())?;
+    ctx.set_stroke_style_str(stroke);
+    let [(x0, y0), (cx, cy), (dx, dy), (x1, y1)] =
+        points.map(|(x, y)| (f64::from(x), f64::from(y)));
+    ctx.begin_path();
+    ctx.move_to(x0, y0);
+    ctx.bezier_curve_to(cx, cy, dx, dy, x1, y1);
+    ctx.stroke();
+    if let Some(color) = arrow_color {
+        // The curve ends horizontally from whichever side has room.
+        let base = x1 - 7.5 * (x1 - dx).signum();
+        ctx.set_fill_style_str(color);
+        ctx.begin_path();
+        ctx.move_to(x1, y1);
+        ctx.line_to(base, y1 - 3.75);
+        ctx.line_to(base, y1 + 3.75);
+        ctx.close_path();
+        ctx.fill();
+    }
+    Ok(())
 }
 
 fn round_rect(ctx: &Context, x: f64, y: f64, w: f64, h: f64) {

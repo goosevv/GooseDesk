@@ -264,6 +264,7 @@ impl ParentLink {
             return;
         }
         moved.parent_id = Some(target.clone());
+        tree.remove_link_covered_by_parent(&target, &drag.source);
         let focus = if self.a.folded.with_untracked(|ids| ids.contains(&target)) {
             target
         } else {

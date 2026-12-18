@@ -222,6 +222,7 @@ mod tests {
     }
     fn tree(nodes: Vec<Node>) -> Tree {
         Tree {
+            links: Vec::new(),
             id: "roadmap".into(),
             title: "Карта".into(),
             nodes,

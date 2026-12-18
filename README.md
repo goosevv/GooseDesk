@@ -35,6 +35,8 @@ Both apps support workspace transfer, Markdown and PNG export, and opening a dra
 
 Right-click a card to duplicate it without its children or change its status in the menu.
 
+Right-click a card to add a subtask, make a copy, change its status or manage links. Link cards without changing their parents, or link a card to another project to build a project map. Connection colors follow the destination card’s status. Drag project rows by their handles to reorder the sidebar. Remove individual comments with confirmation; Undo restores them.
+
 <details>
 <summary>Map controls and everyday shortcuts</summary>
 

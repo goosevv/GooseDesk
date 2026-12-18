@@ -5,6 +5,11 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "folder" => {
             r#"<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
         }
+        "grip-vertical" => {
+            r#"<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>"#
+        }
+        "arrow-up" => r#"<path d="m5 12 7-7 7 7M12 19V5"/>"#,
+        "arrow-down" => r#"<path d="M12 5v14m7-7-7 7-7-7"/>"#,
         "search" => r#"<path d="m21 21l-4.34-4.34"/><circle cx="11" cy="11" r="8"/>"#,
         "plus" => {
             r#"<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-7-7v14"/>"#

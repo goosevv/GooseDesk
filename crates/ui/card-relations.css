@@ -1,0 +1,16 @@
+.card-relations-dialog { width: min(100%, 570px); max-height: min(82vh, 760px); overflow: auto; }
+.card-relations-dialog .modal-top { display: flex; justify-content: space-between; align-items: center; }
+.card-relations-dialog .relation-card-title { margin: .25rem 0; font-weight: 600; overflow-wrap: anywhere; }
+.relation-section { display: grid; gap: .55rem; margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--line); }
+.relation-section h3, .relation-section p { margin: 0; }
+.relation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.relation-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
+.relation-controls-filter { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+.relation-controls select, .relation-controls input { width: 100%; min-width: 0; padding: .6rem; }
+.relation-list { max-height: 168px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.relation-list li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .35rem .25rem; }
+.relation-list li span { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.relation-list li small { color: var(--muted); }
+.card-project-shortcut { display: inline-flex; gap: .4rem; align-items: center; max-width: 100%; margin-top: .45rem; text-align: start; }
+.card-project-shortcut span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-project-missing { display: block; margin-top: .45rem; color: var(--muted); font-size: .85em; }

@@ -341,6 +341,7 @@ impl NodeMenuState {
         let mut card = tree.nodes[index].clone();
         card.id = id.clone();
         card.comments.clear();
+        card.linked_project_id = None;
         tree.nodes.insert(index + 1, card);
         let disposition = a.folded.with_untracked(|folded| {
             crate::canvas::duplicate_position(tree, folded, &target.node, &id)
@@ -365,6 +366,10 @@ impl NodeMenuState {
         let a = self.a;
         let node = target.node;
         a.choose_node(node.clone());
+        if action == Command::CreateSubtask {
+            a.open_dialog(Dialog::QuickChildFromCard);
+            return;
+        }
         if action == Command::Edit {
             a.open_dialog(Dialog::EditNode);
             focus_after_render(".modal textarea[name=notes]");
@@ -397,6 +402,7 @@ impl NodeMenuState {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Command {
+    CreateSubtask,
     Comment,
     Edit,
     Delete,
@@ -437,7 +443,7 @@ pub(crate) fn NodeMenu(state: NodeMenuState) -> impl IntoView {
                  on:contextmenu=move|e|e.prevent_default()>
                 <div class="canvas-menu node-context-menu" role="menu" aria-label=move||a.s(W::CanvasActions)
                     style=move||{
-                        let space=if state.status_open.get(){410}else{260};
+                        let space=if state.status_open.get(){450}else{300};
                         format!("left:{}px;--node-menu-top:{}px",target.x,target.y.clamp(4,(target.viewport_height-space).max(4)))
                     }
                     on:pointerdown=move|e|e.stop_propagation() on:keydown=move|e|state.menu_keyboard(e,false)>
@@ -465,8 +471,11 @@ pub(crate) fn NodeMenu(state: NodeMenuState) -> impl IntoView {
                         on:click=move|_|state.activate(Command::Comment)><Icon name="plus"/>{move||a.s(W::CanvasComment)}</button>
                     <button type="button" role="menuitem" tabindex="-1" id="canvas-menu-1"
                         on:click=move|_|state.activate(Command::Edit)><Icon name="pencil"/>{move||a.s(W::CanvasNotes)}</button>
+                    <button type="button" role="menuitem" tabindex="-1" id="node-menu-create-subtask" aria-haspopup="dialog"
+                        on:click=move|_|state.activate(Command::CreateSubtask)><Icon name="plus"/>{move||a.s(W::CanvasCreateSubtask)}</button>
                     <button type="button" role="menuitem" tabindex="-1" id="node-menu-duplicate"
                         on:click=move|_|state.duplicate()><Icon name="copy"/>{move||a.s(W::CanvasDuplicate)}</button>
+                    <crate::card_relations::MenuItem a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(false))/>
                     <crate::codex_desktop::HandoffNodeMenu a=a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(true))/>
                     <button type="button" role="menuitem" tabindex="-1" class="is-danger" id="canvas-menu-2"
                         on:click=move|_|state.activate(Command::Delete)><Icon name="minus"/>{move||a.s(W::CanvasDelete)}</button>

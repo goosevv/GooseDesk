@@ -24,7 +24,7 @@ The owner selected Atlas with the Editor export panel, light and dark themes, an
 ## Data and exchange invariants
 
 - Each project can have multiple trees. Node identifiers do not change on rename or move. Preserve descendant identity and sibling order on subtree moves.
-- Parent edges cannot point outside the current tree or to a descendant. Optional cross-links do not redefine the parent hierarchy.
+- Parent edges cannot point outside the current tree or to a descendant. Optional cross-links do not redefine the parent hierarchy. Supplemental card links are directed within one tree; project shortcuts store only an ID. Neither traverses the other project or changes the branch export boundary.
 - Stable, language-neutral type and status keys in data; translated labels in UI only.
 - Copy map: human-readable Markdown with stable IDs and the active revision. Keep comment text out of AI exports. Scoped export omits out-of-branch content, including history of cards no longer in scope. Copy changes: explicit selected baseline, not the last copy operation. Prompt: selected tree or subtree plus supported patch format.
 - Import is a data operation, not execution: allowlisted edits only, schema and revision validation, no file or network commands. Preview changes without writing, apply only after the user confirms, and commit atomically with a revision-fenced undo path. Before AI changes, save a limited number of branch or tree checkpoints.

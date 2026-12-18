@@ -251,6 +251,7 @@ mod tests {
             notes: notes.into(),
             next_step: next.into(),
             comments: Vec::new(),
+            linked_project_id: None,
         }
     }
 
@@ -262,6 +263,7 @@ mod tests {
                     id: "tv".into(),
                     title: "GooseTV".into(),
                     trees: vec![Tree {
+                        links: Vec::new(),
                         id: "roadmap".into(),
                         title: "Дорожная карта".into(),
                         // Deliberately not in parent-first order.
@@ -276,6 +278,7 @@ mod tests {
                     id: "qa".into(),
                     title: "QA".into(),
                     trees: vec![Tree {
+                        links: Vec::new(),
                         id: "checks".into(),
                         title: "П’ятничные проверки".into(),
                         nodes: vec![node("english", None, "Home button", "Дорожная карта", "")],

@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 pub const FORMAT: &str = "goosedesk-workspace";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+const ORIGINAL_VERSION: u32 = 1;
 pub const MAX_BUNDLE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_OFFSET: i32 = 32_000;
 const MAX_PREVIEW_NAMES: usize = 8;
@@ -58,10 +59,16 @@ impl Summary {
 
 impl Bundle {
     pub fn new(workspace: Workspace, positions: Vec<Offset>) -> Result<Self, ModelError> {
+        workspace.validate()?;
         validate_offsets(&workspace, &positions)?;
+        let version = if has_relationships(&workspace) {
+            VERSION
+        } else {
+            ORIGINAL_VERSION
+        };
         Ok(Self {
             format: FORMAT.to_owned(),
-            version: VERSION,
+            version,
             projects: workspace.projects,
             positions,
         })
@@ -71,17 +78,36 @@ impl Bundle {
         if self.format != FORMAT {
             return Err(invalid("Not a GooseDesk workspace bundle"));
         }
-        if self.version != VERSION {
+        if !matches!(self.version, ORIGINAL_VERSION | VERSION) {
             return Err(invalid("Unsupported GooseDesk workspace bundle version"));
         }
         let workspace = Workspace {
             revision: 0,
             projects: self.projects,
         };
+        if self.version == ORIGINAL_VERSION && has_relationships(&workspace) {
+            return Err(invalid(
+                "Card relationships require GooseDesk workspace bundle version 2",
+            ));
+        }
         workspace.validate()?;
         validate_offsets(&workspace, &self.positions)?;
         Ok((workspace, self.positions))
     }
+}
+
+fn has_relationships(workspace: &Workspace) -> bool {
+    workspace
+        .projects
+        .iter()
+        .flat_map(|p| &p.trees)
+        .any(|tree| {
+            !tree.links.is_empty()
+                || tree
+                    .nodes
+                    .iter()
+                    .any(|node| node.linked_project_id.is_some())
+        })
 }
 
 pub fn validate_offsets(workspace: &Workspace, offsets: &[Offset]) -> Result<(), ModelError> {
@@ -118,6 +144,37 @@ pub fn validate_offsets(workspace: &Workspace, offsets: &[Offset]) -> Result<(),
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn relationships_round_trip_in_v2_while_graphless_bundles_keep_v1() {
+        let mut workspace = Workspace::demo();
+        assert_eq!(Bundle::new(workspace.clone(), vec![]).unwrap().version, 1);
+        let target = workspace.projects[1].id.clone();
+        let tree = &mut workspace.projects[0].trees[0];
+        tree.nodes[1].linked_project_id = Some(target);
+        tree.links.push(crate::CardLink {
+            id: "portable-link".into(),
+            source_id: "demo-copy".into(),
+            target_id: "demo-landing".into(),
+        });
+        let bundle = Bundle::new(workspace.clone(), vec![]).unwrap();
+        assert_eq!(bundle.version, 2);
+        let encoded = serde_json::to_string(&bundle).unwrap();
+        assert!(!encoded.contains("desktop-bindings") && !encoded.contains("codex-local"));
+        let (restored, _) = serde_json::from_str::<Bundle>(&encoded)
+            .unwrap()
+            .into_parts()
+            .unwrap();
+        assert_eq!(restored, workspace);
+        assert!(
+            Bundle {
+                version: 1,
+                ..bundle
+            }
+            .into_parts()
+            .is_err()
+        );
+    }
 
     #[test]
     fn versioned_bundle_preserves_active_data_and_checks_offsets() {
@@ -165,7 +222,7 @@ mod tests {
         }
         assert!(validate_offsets(&workspace, &[offset.clone(), offset]).is_err());
         let mut invalid = json.clone();
-        invalid["version"] = json!(2);
+        invalid["version"] = json!(3);
         assert!(
             serde_json::from_value::<Bundle>(invalid)
                 .unwrap()

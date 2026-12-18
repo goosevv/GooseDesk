@@ -1,6 +1,6 @@
 //! Cross-project work queue and single-field child-task capture.
 use crate::{
-    App, Icon, W, focus_after_render,
+    App, Dialog, Icon, W, focus_after_render,
     model::{self, Node, Tree, Workspace},
     search::SearchHit,
     trap_tab,
@@ -107,6 +107,7 @@ fn child(id: String, parent: String, title: &str) -> Option<Node> {
         notes: String::new(),
         next_step: String::new(),
         comments: Vec::new(),
+        linked_project_id: None,
     })
 }
 
@@ -219,6 +220,11 @@ pub(crate) fn QuickChild(a: App) -> impl IntoView {
     let text = RwSignal::new(String::new());
     let (project, tree) = a.ids();
     let parent = a.node.get_untracked();
+    let heading = if a.dialog.get_untracked() == Some(Dialog::QuickChildFromCard) {
+        W::CanvasCreateSubtask
+    } else {
+        W::QuickChild
+    };
     let parent_title = a.ws.with_untracked(|w| {
         w.as_ref()?
             .tree(&project, &tree)?
@@ -236,7 +242,7 @@ pub(crate) fn QuickChild(a: App) -> impl IntoView {
                     "Tab"=>trap_tab(e),
                     _=>(),
                 }>
-                <h2 id="quick-child-heading">{move||a.s(W::QuickChild)}</h2>
+                <h2 id="quick-child-heading">{move||a.s(heading)}</h2>
                 <p class="quiet quick-child-parent">{move||a.s(W::Parent)}": "{parent_title}</p>
                 <form on:submit=move|e:SubmitEvent|{
                     e.prevent_default();
@@ -290,6 +296,7 @@ mod tests {
                     id: "media".into(),
                     title: "GooseTV".into(),
                     trees: vec![Tree {
+                        links: Vec::new(),
                         id: "tv".into(),
                         title: "TV".into(),
                         nodes: vec![
@@ -309,6 +316,7 @@ mod tests {
                     id: "other".into(),
                     title: "QA".into(),
                     trees: vec![Tree {
+                        links: Vec::new(),
                         id: "tests".into(),
                         title: "Desktop".into(),
                         nodes: vec![
@@ -347,6 +355,7 @@ mod tests {
             task("b", Some("a"), "doing", ""),
         ];
         let tree = Tree {
+            links: Vec::new(),
             id: "t".into(),
             title: "T".into(),
             nodes,

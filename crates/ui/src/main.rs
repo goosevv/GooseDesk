@@ -2,7 +2,9 @@ mod ai_preview;
 mod api;
 mod blank_map_menu;
 mod canvas;
+mod card_relations;
 mod codex_desktop;
+mod comment_actions;
 mod daily;
 mod icons;
 mod language_picker;
@@ -36,6 +38,12 @@ enum Dialog {
     MapNode,
     EditNode,
     QuickChild,
+    QuickChildFromCard,
+}
+impl Dialog {
+    fn is_quick_child(self) -> bool {
+        matches!(self, Self::QuickChild | Self::QuickChildFromCard)
+    }
 }
 #[derive(Copy, Clone)]
 struct App {
@@ -65,6 +73,7 @@ struct App {
     folded: RwSignal<Vec<String>>,
     dialog: RwSignal<Option<Dialog>>,
     canvas_dialog: RwSignal<Option<canvas::NodeAction>>,
+    relations: RwSignal<Option<card_relations::Scope>>,
     project_action: RwSignal<Option<project_actions::Action>>,
     canvas_comment_focus: RwSignal<Option<String>>,
     ai: RwSignal<bool>,
@@ -117,6 +126,7 @@ impl App {
             folded: RwSignal::new(Vec::new()),
             dialog: RwSignal::new(None),
             canvas_dialog: RwSignal::new(None),
+            relations: RwSignal::new(None),
             project_action: RwSignal::new(None),
             canvas_comment_focus: RwSignal::new(None),
             ai: RwSignal::new(false),
@@ -252,12 +262,17 @@ impl App {
                     if let Some(placement) = placement {
                         placement.store();
                     }
-                    let quick_child = self.dialog.get_untracked() == Some(Dialog::QuickChild);
-                    if quick_child {
+                    let quick_child = self
+                        .dialog
+                        .get_untracked()
+                        .filter(|mode| mode.is_quick_child());
+                    if let Some(mode) = quick_child {
                         let parent = self.node.get_untracked();
                         self.folded
                             .update(|folded| folded.retain(|id| id != &parent));
-                        self.list.set(false);
+                        if mode == Dialog::QuickChild {
+                            self.list.set(false);
+                        }
                     }
                     let project_before = self.project.get_untracked();
                     if let Some((p, t, n)) = select {
@@ -276,10 +291,12 @@ impl App {
                         project_actions::close_action(self);
                     } else if self.canvas_dialog.get_untracked().is_some() {
                         canvas::close_action(self);
+                    } else if self.relations.get_untracked().is_some() {
+                        focus_after_render("#relations-close");
                     } else {
                         self.close_dialog();
                     }
-                    if quick_child {
+                    if quick_child == Some(Dialog::QuickChild) {
                         focus_after_render(".node.selected");
                     }
                     self.notify(W::Saved);
@@ -571,21 +588,32 @@ impl App {
         })
     }
     fn open_dialog(self, mode: Dialog) {
-        if mode == Dialog::QuickChild {
+        if mode.is_quick_child() {
             self.error.set(String::new());
         }
         self.dialog.set(Some(mode));
         focus_after_render(".modal input[name=title]");
     }
     fn close_dialog(self) {
-        let target = match self.dialog.get_untracked() {
+        let dialog = self.dialog.get_untracked();
+        if dialog == Some(Dialog::QuickChildFromCard) {
+            self.dialog.set(None);
+            let prefix = if self.list.get_untracked() {
+                "list-node-"
+            } else {
+                "canvas-node-"
+            };
+            node_menu::focus_id(format!("{prefix}{}", self.node.get_untracked()));
+            return;
+        }
+        let target = match dialog {
             Some(Dialog::Project) => ".rail-new",
             Some(Dialog::Tree) => ".tree-controls button:last-child",
             Some(Dialog::RenameTree) => ".tree-controls button:first-of-type",
             Some(Dialog::Node) => ".actions .primary",
             Some(Dialog::MapNode) => "#map-background",
             Some(Dialog::EditNode) => ".inspector-edit",
-            Some(Dialog::QuickChild) => ".quick-child-trigger",
+            Some(Dialog::QuickChild | Dialog::QuickChildFromCard) => ".quick-child-trigger",
             None => ".appbar button",
         };
         self.dialog.set(None);
@@ -616,6 +644,7 @@ fn Desk() -> impl IntoView {
                 && (event.key().eq_ignore_ascii_case("k") || event.code() == "KeyK")
                 && a.dialog.get_untracked().is_none()
                 && a.canvas_dialog.get_untracked().is_none()
+                && a.relations.get_untracked().is_none()
                 && a.project_action.get_untracked().is_none()
                 && !a.daily_open.get_untracked()
                 && !a.transfer_open.get_untracked()
@@ -662,12 +691,13 @@ fn Desk() -> impl IntoView {
                     }
                 }}
             </main>
-            <Show when=move||a.dialog.get().is_some_and(|d|d!=Dialog::QuickChild)><DialogView a/></Show>
-            <Show when=move||a.dialog.get()==Some(Dialog::QuickChild)><daily::QuickChild a/></Show>
+            <Show when=move||a.dialog.get().is_some_and(|d|!d.is_quick_child())><DialogView a/></Show>
+            <Show when=move||a.dialog.get().is_some_and(Dialog::is_quick_child)><daily::QuickChild a/></Show>
             <Show when=move||a.daily_open.get()><daily::DailyDialog a/></Show>
             <Show when=move||a.canvas_dialog.get().is_some()><canvas::ActionDialog a/></Show>
             <Show when=move||a.project_action.get().is_some()><project_actions::ActionDialog a/></Show>
             <Show when=move||a.finder.get()><workspace_nav::Finder a/></Show>
+            <Show when=move||a.relations.get().is_some()><card_relations::Dialog a/></Show>
             <workspace_transfer::TransferDialog transfer/>
         </div>
     }
@@ -822,6 +852,7 @@ fn Inspector(a: App) -> impl IntoView {
                     view!{
                         <div class="selected-detail"><small class="quiet">{move||a.s(W::Selected)}</small><h2>{node.title}</h2>
                             <div class="detail-state"><span>{move||kind(a.lang.get(), &kind_code)}</span><small data-status=status_color>{move||status(a.lang.get(),&status_code)}</small></div>
+                            <card_relations::ProjectBadge a project_id=node.linked_project_id.clone()/>
                         </div>
                         <div class="selected-next"><small class="quiet">{move||a.s(W::Next)}</small><p>{move||if next.is_empty(){a.s(W::NoDetails).into()}else{next.clone()}}</p>
                         <span class="inspector-note">{node.notes}</span><canvas::Comments a node_id=node.id comments=node.comments/></div>
@@ -829,7 +860,7 @@ fn Inspector(a: App) -> impl IntoView {
                             <button class="secondary quick-child-trigger" disabled=move||a.preview.get().is_some()||a.busy.get()
                                 title=move||a.s(W::QuickChild) aria-label=move||a.s(W::QuickChild)
                                 on:click=move|_|a.open_dialog(Dialog::QuickChild)><Icon name="plus"/><span>{move||a.s(W::QuickChildShort)}</span></button>
-                            <button class="secondary inspector-edit" disabled=move||a.preview.get().is_some()||a.busy.get()
+                            <button id="inspector-edit" class="secondary inspector-edit" disabled=move||a.preview.get().is_some()||a.busy.get()
                                 on:click=move|_|a.open_dialog(Dialog::EditNode)><Icon name="pencil"/>{move||a.s(W::Edit)}</button>
                         </div>
                     }.into_any()
@@ -892,7 +923,7 @@ fn dialog_title(dialog: Dialog) -> W {
         Dialog::Node => W::NewNode,
         Dialog::MapNode => W::CreateMapNode,
         Dialog::EditNode => W::Edit,
-        Dialog::QuickChild => W::QuickChild,
+        Dialog::QuickChild | Dialog::QuickChildFromCard => W::QuickChild,
     }
 }
 fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
@@ -924,9 +955,10 @@ fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
         id: model::id(),
         title,
         nodes: Vec::new(),
+        links: Vec::new(),
     };
     let select = match dialog {
-        Dialog::QuickChild => return,
+        Dialog::QuickChild | Dialog::QuickChildFromCard => return,
         Dialog::Project => {
             let tr = tree(a.label(W::DefaultTree).into());
             let key = tr.id.clone();
@@ -979,6 +1011,11 @@ fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
                 status: get("status"),
                 notes: get("notes"),
                 next_step: get("next_step"),
+                linked_project_id: tr
+                    .nodes
+                    .iter()
+                    .find(|old| old.id == id)
+                    .and_then(|old| old.linked_project_id.clone()),
                 comments: tr
                     .nodes
                     .iter()
@@ -991,7 +1028,14 @@ fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
                     let Some(old) = tr.nodes.iter_mut().find(|j| j.id == id) else {
                         return;
                     };
+                    let promoted_parent = node
+                        .parent_id
+                        .clone()
+                        .filter(|p| old.parent_id.as_ref() != Some(p));
                     *old = node;
+                    if let Some(parent) = promoted_parent {
+                        tr.remove_link_covered_by_parent(&parent, &id);
+                    }
                 }
                 _ => tr.nodes.push(node),
             }
