@@ -1,0 +1,48 @@
+name: Linux native preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install runner-only native build and virtual-display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libssl-dev libxdo-dev librsvg2-dev \
+            libayatana-appindicator3-dev libgl1-mesa-dri \
+            xvfb xauth dbus-x11 xdg-utils dpkg-dev desktop-file-utils
+      - name: Prepare Rust and verified Trunk
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          archive="$RUNNER_TEMP/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL --retry 2 --max-time 120 -o "$archive" \
+            https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz
+          echo "26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f  $archive" | sha256sum -c -
+          tool_dir="$RUNNER_TEMP/goosedesk-trunk"
+          mkdir -p "$tool_dir"
+          tar -xzf "$archive" -C "$tool_dir"
+          "$tool_dir/trunk" --version
+          echo "$tool_dir" >> "$GITHUB_PATH"
+      - name: Build native Rust executable and amd64 package
+        run: bash scripts/linux/build-preview.sh
+      - name: Smoke test real WebKitGTK under Xvfb and SQLite across restart
+        run: |
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1440x1000x24' \
+            dbus-run-session -- python3 scripts/linux/smoke-preview.py release/*-linux-amd64-preview.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GooseDesk-Linux-amd64-preview
+          path: |
+            release/*-linux-amd64-preview.deb
+            release/*-linux-amd64-preview.deb.sha256
+          if-no-files-found: error
+          retention-days: 14

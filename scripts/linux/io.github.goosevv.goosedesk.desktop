@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GooseDesk
+Comment=Local project maps and task planning
+Exec=goosedesk
+Icon=io.github.goosevv.goosedesk
+Terminal=false
+Categories=Office;ProjectManagement;
+Keywords=Projects;Tasks;Mind map;

@@ -8,6 +8,15 @@ fn main() {
         )
         .expect("generate macOS app context");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && std::env::var_os("CARGO_FEATURE_LINUX_NATIVE").is_some()
+    {
+        tauri_build::try_build(
+            tauri_build::Attributes::new()
+                .capabilities_path_pattern("capabilities/linux-local-view.json"),
+        )
+        .expect("generate Linux app context");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[

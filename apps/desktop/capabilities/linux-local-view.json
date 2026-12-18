@@ -1,0 +1,7 @@
+{
+  "identifier": "linux-local-view",
+  "description": "The Linux project map requires no native IPC permissions.",
+  "platforms": ["linux"],
+  "webviews": ["linux-map"],
+  "permissions": []
+}

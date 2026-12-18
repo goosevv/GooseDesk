@@ -1,0 +1,3 @@
+{
+  "app": { "security": { "capabilities": ["linux-local-view"] } }
+}
