@@ -12,7 +12,7 @@ use std::{
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
 const NODE: &str = "canvas-node-demo-landing";
-const MAP_READY: &str = "!!document.querySelector('.desk .sidebar') && !!document.getElementById('canvas-node-demo-landing')";
+const MAP_READY: &str = "!!document.querySelector('.desk .sidebar') && !!document.querySelector('.map-grid.canvas-ready #canvas-node-demo-landing')";
 
 fn until(label: &'static str, mut condition: impl FnMut() -> bool) -> Result<(), &'static str> {
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -25,15 +25,17 @@ fn until(label: &'static str, mut condition: impl FnMut() -> bool) -> Result<(),
     Err(label)
 }
 
-fn dom_true(view: &WebviewWindow<Wry>, script: &str) -> bool {
+fn dom_value(view: &WebviewWindow<Wry>, script: &str) -> Option<String> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     view.eval_with_callback(script, move |json| {
         let _ = tx.send(json);
     })
-    .is_ok()
-        && rx
-            .recv_timeout(Duration::from_millis(650))
-            .is_ok_and(|value| value.trim() == "true")
+    .ok()?;
+    rx.recv_timeout(Duration::from_millis(1_500)).ok()
+}
+
+fn dom_true(view: &WebviewWindow<Wry>, script: &str) -> bool {
+    dom_value(view, script).is_some_and(|value| value.trim() == "true")
 }
 
 fn expected_composer() -> Result<String, &'static str> {
@@ -65,36 +67,64 @@ fn check(window: &WebviewWindow<Wry>, handle: &AppHandle<Wry>) -> Result<(), &'s
         ("node-menu-codex", "Codex"),
         ("node-menu-claude", "Claude Code"),
     ] {
+        // A mounted card alone is not a ready map. During GTK's first frame or a
+        // WebView callback delay, retry the actual DOM event only if the menu
+        // isn't already associated with this card. Never call the provider IPC
+        // directly as a fallback: the live menu is part of the contract.
         let context = format!(
             r#"
             (() => {{
                 const node = document.getElementById({NODE:?});
-                if (!node) return false;
-                const rect = node.getBoundingClientRect();
-                node.dispatchEvent(new MouseEvent('contextmenu', {{
-                    button: 2, buttons: 2, bubbles: true, cancelable: true,
-                    clientX: rect.left + 8, clientY: rect.top + 8
-                }}));
-                return true;
+                if (!node?.closest('.map-grid.canvas-ready')) return 'card-not-ready';
+                if (node.getAttribute('aria-haspopup') !== 'menu') return 'card-disabled';
+                if (node.getAttribute('aria-expanded') !== 'true') {{
+                    const rect = node.getBoundingClientRect();
+                    node.dispatchEvent(new MouseEvent('contextmenu', {{
+                        button: 2, buttons: 2, bubbles: true, cancelable: true,
+                        clientX: rect.left + 8, clientY: rect.top + 8
+                    }}));
+                }}
+                if (node.getAttribute('aria-expanded') !== 'true') return 'menu-not-open';
+                const button = document.querySelector('.node-context-menu #{button_id}');
+                if (!button) return 'provider-button-missing';
+                return button.disabled ? 'provider-button-disabled' : 'ready';
             }})()
         "#
         );
-        if !dom_true(window, &context) {
-            return Err("could not invoke the demo card context menu");
+        let mut state = "evaluation-unavailable";
+        let opened = until("could not open the demo card context menu", || {
+            state = match dom_value(window, &context).as_deref().map(str::trim) {
+                Some(r#""ready""#) => "ready",
+                Some(r#""card-not-ready""#) => "card-not-ready",
+                Some(r#""card-disabled""#) => "card-disabled",
+                Some(r#""menu-not-open""#) => "menu-not-open",
+                Some(r#""provider-button-missing""#) => "provider-button-missing",
+                Some(r#""provider-button-disabled""#) => "provider-button-disabled",
+                _ => "evaluation-unavailable",
+            };
+            state == "ready"
+        });
+        if opened.is_err() {
+            eprintln!("Packaged demo: {brand} context readiness: {state}");
         }
+        opened?;
         let click = format!(
             r#"
             (() => {{
-                const button = document.getElementById({button_id:?});
-                if (!button || button.disabled) return false;
+                const node = document.getElementById({NODE:?});
+                const button = document.querySelector('.node-context-menu #{button_id}');
+                if (!button || button.disabled || node?.getAttribute('aria-expanded') !== 'true') return false;
+                if (button.dataset.smokeClicked === 'true') return true;
+                button.dataset.smokeClicked = 'true';
                 button.click();
                 return true;
             }})()
         "#
         );
-        until("the native provider menu action is missing", || {
-            dom_true(window, &click)
-        })?;
+        until(
+            "could not invoke the ready native provider menu action",
+            || handle.get_webview_window(REVIEW).is_some() || dom_true(window, &click),
+        )?;
         let mut popup = None;
         until("native review window did not open", || {
             popup = handle.get_webview_window(REVIEW);
