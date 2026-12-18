@@ -1,6 +1,6 @@
 # Native GooseDesk for macOS
 
-Download the [macOS universal ZIP and its SHA-256 checksum](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux) from GitHub Releases.
+Download the [macOS universal ZIP and its SHA-256 checksum](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux) from GitHub Releases.
 
 The Rust desktop shell opens the map in a native WKWebView with standard Mac window controls. The local server and window share a process; closing the window or quitting ends both. Data stays in `~/Library/Application Support/GooseDesk/workspace.sqlite` (an existing legacy `.sqlite3` file is reused). The shell serves the packaged UI on loopback port 4320; if another app occupies it, GooseDesk stops instead of connecting to it.
 

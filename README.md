@@ -4,7 +4,7 @@
 
 <p align="center"><strong>See the whole project. Know what to do next.</strong><br>Arrange goals, ideas and tasks on a desktop map. Share a branch with AI or keep the entire plan on your device.</p>
 
-<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/latest">Download for Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux">macOS and Linux</a> · <a href="#install">Install</a> · <a href="#work-with-ai">Work with AI</a> · <a href="#build-from-source">Build from source</a></p>
+<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/latest">Download for Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux">macOS and Linux</a> · <a href="#install">Install</a> · <a href="#work-with-ai">Work with AI</a> · <a href="#build-from-source">Build from source</a></p>
 
 <p align="center"><a href="docs/media/goosedesk-demo-en.mp4"><img src="docs/media/goosedesk-demo-en.webp" alt="Play the 25-second English demo. GooseDesk shows a launch plan on a dark project map." width="960"></a><br><a href="docs/media/goosedesk-demo-en.mp4">Watch in English · 25 sec · MP4, no sound</a></p>
 
@@ -17,11 +17,11 @@
 
 **Version note:** Claude Code handoff, PNG export and right-clicking empty map space to add a card require **0.6.9 or later**.
 
-**macOS (13+).** Apple silicon and Intel in one download. The app is not signed with Developer ID or notarized. [Download for macOS](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux) · [Build from source](scripts/macos/README.md).
+**macOS (13+).** Apple silicon and Intel in one download. The app is not signed with Developer ID or notarized. [Download for macOS](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux) · [Build from source](scripts/macos/README.md).
 
-**Linux (Ubuntu 24.04 x64).** Install the `.deb` with your package manager. [Download for Linux](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux) · [Build from source](scripts/linux/README.md).
+**Linux (Ubuntu 24.04 x64).** Install the `.deb` with your package manager. [Download for Linux](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux) · [Build from source](scripts/linux/README.md).
 
-Both apps have the local map, Markdown and PNG export, and manual AI prompt export. In-app updating and direct handoff to Codex and Claude Code are Windows-only in 0.6.10.
+Both apps support workspace transfer, Markdown and PNG export, and opening a draft in a supported installed Codex or Claude desktop app. In-app updates remain Windows-only.
 
 **Updates.** Choose **Check for updates** in the app. GooseDesk checks the signed release information and only downloads and installs an update after you confirm. It keeps the install location and your projects. Versions 0.1–0.2 require one manual update; [older release channels and upgrade notes](scripts/README.md) are documented separately.
 

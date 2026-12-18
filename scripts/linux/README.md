@@ -1,6 +1,6 @@
 # Native GooseDesk for Linux
 
-Download the [Linux amd64 DEB and its SHA-256 checksum](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux) from GitHub Releases.
+Download the [Linux amd64 DEB and its SHA-256 checksum](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux) from GitHub Releases.
 
 The Ubuntu 24.04 x86-64 build uses a native GTK window and WebKitGTK 4.1.
 GooseDesk runs the local Rust API in the same process; a browser and login are
