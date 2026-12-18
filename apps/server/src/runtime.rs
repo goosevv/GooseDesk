@@ -8,7 +8,7 @@ use std::{
 use thiserror::Error;
 
 /// Separate from portable launcher's 4318. Stable so WebView settings persist.
-pub const NATIVE_PORT: u16 = 4319;
+pub const NATIVE_PORT: u16 = 4327;
 
 #[derive(Debug, Error)]
 pub enum RuntimeError {
@@ -93,9 +93,6 @@ pub fn seed_demo() -> bool {
 }
 
 pub fn app_data_path() -> Result<PathBuf, RuntimeError> {
-    if let Some(path) = env::var_os("GOOSEDESK_DB_PATH") {
-        return Ok(path.into());
-    }
     let directory = if cfg!(windows) {
         env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
@@ -106,7 +103,7 @@ pub fn app_data_path() -> Result<PathBuf, RuntimeError> {
             .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
     }
     .ok_or(RuntimeError::DataDirectory)?
-    .join("GooseDesk");
+    .join("GooseDesk Codex Preview");
     Ok(existing_or_default_db(&directory))
 }
 

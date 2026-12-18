@@ -106,6 +106,16 @@ impl Store {
         Ok(Self(conn))
     }
 
+    /// An existing authoritative workspace snapshot, without migrations or writes.
+    pub fn read_workspace(path: impl AsRef<Path>) -> Result<Workspace, StorageError> {
+        let connection =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        connection.busy_timeout(Duration::from_secs(2))?;
+        let workspace = load(&connection)?;
+        workspace.validate()?;
+        Ok(workspace)
+    }
+
     pub fn workspace(&self) -> Result<Workspace, StorageError> {
         load(&self.0)
     }

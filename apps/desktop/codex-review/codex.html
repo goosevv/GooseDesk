@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GooseDesk · Codex</title>
+  <link rel="stylesheet" href="codex.css">
+  <script defer src="codex.js"></script>
+</head>
+<body>
+  <main>
+    <header><span class="eyebrow">GooseDesk / Codex</span><h1 data-word="heading">Review a task</h1><p id="breadcrumb"></p></header>
+    <p id="error" role="alert" hidden></p>
+    <section id="form" hidden>
+      <div class="folder">
+        <div><label data-word="folder" for="project-folder">Project folder</label><output id="project-folder">—</output></div>
+        <button type="button" id="pick" data-word="pick">Choose folder</button>
+      </div>
+      <label data-word="session" for="session">Session</label>
+      <select id="session"></select>
+      <label data-word="model" for="model">Model for this task</label>
+      <select id="model" aria-describedby="model-hint"></select>
+      <p class="muted" id="model-hint" aria-live="polite"></p>
+      <details class="model-settings">
+        <summary data-word="settings">Codex settings</summary>
+        <label data-word="defaultModel" for="default-model">Default model</label>
+        <select id="default-model" aria-describedby="default-model-hint"></select>
+        <p class="muted" id="default-model-hint" aria-live="polite"></p>
+        <button type="button" id="save-default" data-word="saveDefault">Save default</button>
+      </details>
+      <label data-word="prompt" for="prompt">Exact task prompt</label>
+      <textarea id="prompt" rows="8" maxlength="24576" spellcheck="false"></textarea>
+      <p class="muted" data-word="privacy">Codex may send this text and repository context to its provider. Remove passwords, secrets and personal data before running.</p>
+      <p class="muted" id="lock" data-word="locked">Planning only: local execution is not enabled in this build.</p>
+      <button type="button" id="approve" data-word="approve" disabled>Review before start</button>
+    </section>
+    <dialog id="confirmation">
+      <h2 data-word="confirmTitle">Run this exact task?</h2>
+      <p id="confirm-folder"></p>
+      <p id="confirm-mode"></p>
+      <p id="confirm-model"></p>
+      <pre id="confirm-prompt"></pre>
+      <p class="muted" data-word="permission">No commit or push will be made by GooseDesk.</p>
+      <div class="actions"><button type="button" id="cancel" autofocus data-word="cancel">Cancel</button><button type="button" id="start" class="primary" data-word="start">Confirm and start</button></div>
+    </dialog>
+    <p id="status" role="status" aria-live="polite"></p>
+    <button id="halt" type="button" hidden>Cancel task</button>
+  </main>
+</body>
+</html>

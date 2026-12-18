@@ -1,6 +1,7 @@
 mod ai_preview;
 mod api;
 mod canvas;
+mod codex_desktop;
 mod daily;
 mod icons;
 mod language_picker;
@@ -619,7 +620,7 @@ fn Desk() -> impl IntoView {
                     disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/></button></div>
                 <project_actions::Rail a/>
                 <button class="rail-new" disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button>
-                <div class="rail-bottom"><update_control::UpdateControl a/><language_picker::LanguagePicker a/></div>
+                <div class="rail-bottom"><language_picker::LanguagePicker a/></div>
             </aside>
             <main class="body">
                 <titlebar::Titlebar a/>

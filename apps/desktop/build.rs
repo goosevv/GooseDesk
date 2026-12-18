@@ -1,5 +1,16 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        tauri_build::build();
+        tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new().commands(&[
+                "codex_open_review",
+                "codex_review",
+                "codex_pick_folder",
+                "codex_set_default_model",
+                "codex_prepare",
+                "codex_start",
+                "codex_cancel",
+            ]),
+        ))
+        .expect("generate native application capabilities");
     }
 }

@@ -20,7 +20,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         return Err("Установите Microsoft Edge WebView2 Evergreen Runtime (x64) и запустите GooseDesk снова.".into());
     }
     // Do not connect to a pre-existing service on an occupied port.
-    let service = LocalService::native()?;
+    let web = std::env::current_exe()?
+        .parent()
+        .ok_or("Missing preview executable directory.")?
+        .join("web");
+    let service = LocalService::open(
+        goosedesk_server::runtime::NATIVE_PORT,
+        goosedesk_server::runtime::app_data_path()?,
+        web,
+        true,
+    )?;
     let app_url = Url::parse(&service.url())?;
     let policy = WindowPolicy::new(&app_url, uuid::Uuid::new_v4().to_string())
         .ok_or("Недопустимый локальный адрес GooseDesk.")?;
@@ -29,11 +38,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let download_uri = app_url.clone();
 
     tauri::Builder::default()
-        // No invoke_handler, shell or opener plugin is registered.
+        // Explicit capabilities; no shell or opener plugin. The map may only open
+        // our separate bundled Codex review window; its URL cannot start jobs.
+        .manage(crate::codex_native::Native::default())
+        .invoke_handler(tauri::generate_handler![
+            crate::codex_native::codex_open_review,
+            crate::codex_native::codex_review,
+            crate::codex_native::codex_pick_folder,
+            crate::codex_native::codex_set_default_model,
+            crate::codex_native::codex_prepare,
+            crate::codex_native::codex_start,
+            crate::codex_native::codex_cancel,
+        ])
         .setup(move |app| {
             let owner = app.handle().clone();
-            let commands = crate::update::routes(owner.clone())
-                .merge(crate::caption::routes(owner.clone(), policy));
+            let commands = crate::caption::routes(owner.clone(), policy);
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = service.serve_with(commands).await {
                     error_dialog(&format!(
@@ -45,7 +64,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
             let mut builder =
                 WebviewWindowBuilder::new(app, "goosedesk", WebviewUrl::External(app_url))
-                    .title("GooseDesk")
+                    .title("GooseDesk Codex Preview")
                     .decorations(false)
                     .resizable(true)
                     .maximizable(true)
@@ -53,7 +72,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .closable(true)
                     .shadow(true)
                     .initialization_script(initialization)
-                    .window_classname("GooseDeskNativeWindow")
+                    .window_classname("GooseDeskCodexPreviewWindow")
                     .inner_size(1360.0, 900.0)
                     .min_inner_size(720.0, 500.0)
                     .devtools(false)

@@ -1,0 +1,35 @@
+:root{color-scheme:light;--bg:#f5f6f8;--text:#1f2732;--muted:#586475;--line:#cbd2dc;--card:#fff;--accent:#244d91;--focus:#315fa8;--danger:#8b2b2a;font:15px/1.5 system-ui,sans-serif}
+:root.dark{color-scheme:dark;--bg:#1e2024;--text:#edf1f5;--muted:#b0bbca;--line:#515a65;--card:#25282e;--accent:#a9c3ef;--focus:#b9d4ff;--danger:#f3aaa6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text)}
+main{max-width:800px;margin:auto;padding:22px 28px 20px}
+.eyebrow{font-size:.82rem;color:var(--accent);font-weight:650;letter-spacing:.06em}
+h1{font-size:1.8rem;line-height:1.15;margin:.35rem 0 .45rem}
+h2{margin-top:0}
+p{margin:.4rem 0 .6rem}
+#breadcrumb{color:var(--muted);overflow-wrap:anywhere}
+#form{margin-top:1.15rem}
+.folder{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:1rem;border:1px solid var(--line);background:var(--card);border-radius:9px;padding:10px 12px}
+.folder>div{min-width:0}
+output{display:block;overflow-wrap:anywhere;color:var(--muted);font-family:ui-monospace,monospace;font-size:.88rem}
+label{display:block;font-weight:650;font-size:.91rem;margin-bottom:.25rem}
+select,textarea,button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:.55rem .65rem;font:inherit}
+select,textarea{width:100%;margin-bottom:.8rem}
+textarea{font-family:ui-monospace,monospace;resize:vertical;min-height:140px}
+button{cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.primary{color:var(--bg);background:var(--accent);border-color:var(--accent)}
+.muted{color:var(--muted);font-size:.89rem}
+#error{font-size:.9rem;padding:.45rem 0;color:var(--danger)}
+dialog{background:var(--card);color:var(--text);width:min(93vw,665px);border:1px solid var(--line);border-radius:10px}
+dialog::backdrop{background:#101218a4}
+dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto}
+.actions{display:flex;justify-content:flex-end;gap:10px}
+
+.model-settings{margin:0 0 .9rem;padding:.42rem .65rem;border:1px solid var(--line);border-radius:6px}
+.model-settings summary{cursor:pointer;font-weight:650}
+.model-settings summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.model-settings[open] summary{margin-bottom:.5rem}
+#model-hint{margin:-.4rem 0 .65rem}
+#confirm-model{font-weight:650;overflow-wrap:anywhere}
