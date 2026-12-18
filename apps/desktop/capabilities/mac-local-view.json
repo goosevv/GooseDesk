@@ -1,0 +1,7 @@
+{
+  "identifier": "mac-local-view",
+  "description": "The local macOS project map requires no native IPC permissions.",
+  "platforms": ["macOS"],
+  "webviews": ["mac-map"],
+  "permissions": []
+}

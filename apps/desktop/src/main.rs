@@ -14,7 +14,9 @@ mod codex_native;
 mod codex_terminal;
 #[cfg(any(target_os = "windows", test))]
 mod desktop_handoff;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
 mod nav;
 #[cfg(target_os = "windows")]
 mod update;
@@ -35,9 +37,18 @@ fn main() {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+fn main() {
+    if let Err(error) = macos::run() {
+        eprintln!("GooseDesk: {error}");
+        macos::error_dialog(&error.to_string());
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn main() {
     eprintln!(
-        "GooseDesk native desktop runs on Windows. For other systems, build and run the local browser server."
+        "GooseDesk native desktop runs on Windows and macOS. For other systems, build and run the local browser server."
     );
 }

@@ -1,4 +1,13 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        // The macOS preview has no privileged webview commands. Do not generate
+        // or validate the Windows provider permissions for this target.
+        tauri_build::try_build(
+            tauri_build::Attributes::new()
+                .capabilities_path_pattern("capabilities/mac-local-view.json"),
+        )
+        .expect("generate macOS app context");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[

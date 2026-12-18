@@ -1,0 +1,47 @@
+name: macOS native preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Rust and Trunk
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
+          cargo install trunk --version 0.22.2 --locked
+      - name: Build ad-hoc universal preview (no Apple credentials)
+        run: bash scripts/macos/build-preview.sh
+      - name: Launch actual Apple Silicon WebView twice and check persistence
+        run: python3 scripts/macos/smoke-preview.py release/*-macos-universal-preview.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GooseDesk-macOS-universal-preview
+          path: |
+            release/*-macos-universal-preview.zip
+            release/*-macos-universal-preview.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+  intel-smoke:
+    needs: package
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: GooseDesk-macOS-universal-preview
+          path: fetched
+      - name: Verify same artifact on Intel WKWebView
+        run: |
+          (cd fetched && shasum -a 256 -c *.sha256)
+          python3 scripts/macos/smoke-preview.py fetched/*-macos-universal-preview.zip
