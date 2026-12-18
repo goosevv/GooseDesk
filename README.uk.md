@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Весь проєкт перед очима, наступний крок під рукою.</strong><br>Розкладіть цілі, ідеї та завдання на карті. Передайте ШІ одну гілку або залиште весь план на своєму пристрої.</p>
 
-<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/latest">Завантажити для Windows x64</a></strong> · <a href="#встановлення">Встановлення</a> · <a href="#робота-з-ші">Робота з ШІ</a> · <a href="#збирання-з-вихідного-коду">Збирання з вихідного коду</a></p>
+<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/latest">Завантажити для Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux">macOS і Linux</a> · <a href="#встановлення">Встановлення</a> · <a href="#робота-з-ші">Робота з ШІ</a> · <a href="#збирання-з-вихідного-коду">Збирання з вихідного коду</a></p>
 
 <p align="center"><a href="docs/media/goosedesk-demo-uk.mp4"><img src="docs/media/goosedesk-demo-uk.webp" alt="Увімкнути 25-секундне демо українською: план запуску на темній карті GooseDesk." width="960"></a><br><a href="docs/media/goosedesk-demo-uk.mp4">Дивитися українською · 25 секунд · MP4 без звуку</a></p>
 
@@ -17,9 +17,11 @@
 
 **Про версії:** відкриття завдань у Claude Code, експорт PNG і створення картки клацанням правою кнопкою на порожній карті доступні з **0.6.9**.
 
-**macOS (13+).** Нативну збірку призначено для Mac з Apple silicon та Intel. Карта та ручний експорт для ШІ доступні, а передавання карток у настільні ШІ-застосунки й вбудоване оновлення поки що працюють лише у Windows. Збірка не має підпису Developer ID й не пройшла нотаризацію Apple. [Завантажте перевірену універсальну збірку](https://github.com/goosevv/GooseDesk/actions/runs/50298144519#artifacts) в GitHub Actions або [зберіть застосунок із вихідного коду](scripts/macos/README.md). Файли в GitHub Actions зберігаються тимчасово.
+**macOS (13+).** Один архів для Apple silicon та Intel. Збірка не має підпису Developer ID і не пройшла нотаризацію Apple. [Завантажити для macOS](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux) · [Збирання з вихідного коду](scripts/macos/README.md).
 
-**Linux (Ubuntu 24.04 x64).** Карта й ручний експорт для ШІ працюють в окремому вікні WebKitGTK. [Зберіть пакет `.deb` із вихідного коду](scripts/linux/README.md). Вбудоване оновлення й передавання завдань у настільні ШІ-застосунки поки доступні лише у Windows.
+**Linux (Ubuntu 24.04 x64).** Установіть пакет `.deb` через пакетний менеджер. [Завантажити для Linux](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.10-macos-linux) · [Збирання з вихідного коду](scripts/linux/README.md).
+
+В обох версіях доступні локальна карта, експорт Markdown і PNG та ручне копіювання промптів для ШІ. Вбудоване оновлення й передавання карток у Codex і Claude Code у 0.6.10 доступні лише у Windows.
 
 **Оновлення.** Натисніть **Перевірити оновлення**. GooseDesk перевірить підписані відомості про нову версію і почне завантаження та встановлення лише після вашого підтвердження. Папка встановлення та проєкти збережуться. Для версій 0.1–0.2 перше оновлення виконується вручну; докладніше про [сумісність попередніх версій](scripts/README.md).
 
