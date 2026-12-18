@@ -1,0 +1,37 @@
+# GooseDesk: agent guide
+
+GooseDesk is a personal project workspace. The left rail switches projects; the main surface opens editable maps of each project's plans, ideas, and tasks. People can copy selected context or changes into an AI chat and review proposed edits before committing them.
+
+## Product decisions
+
+The owner selected Atlas with the Editor export panel, light and dark themes, and no login. The first release opens in the default browser through a local Rust server. A per-user Windows installer and a portable bundle start the server; a dedicated desktop shell and multi-user sync are outside this release. See [design decision](docs/design/decision.md) and [launch and build instructions](README.md).
+
+## Navigation
+
+| Area | Path | Owns |
+| --- | --- | --- |
+| Domain | `crates/core/` | Stable project, tree, node IDs; parent/child order, typed nodes, and validation. |
+| Storage | `crates/storage/` | SQLite migrations, transactional moves, revision/snapshot bookkeeping. |
+| AI exchange | `crates/exchange/` | Versioned Markdown, change reports, structured patch parsing and preview. |
+| UI | `crates/ui/` | Rust/Leptos screens, SVG map, node inspector, focus/keyboard behaviour. |
+| Local service | `apps/server/` | Loopback Axum API, SQLite startup, static UI assets and OS paths. |
+| Locales | `crates/ui/src/locale.rs` | Russian default plus Ukrainian (`uk`) and English (`en`). |
+| Icons | `crates/ui/src/icons.rs` | Locally bundled Iconify Lucide SVGs and license. |
+| Release scripts | `scripts/` | Windows launcher, installer recipe and isolated smoke test. |
+| Design | `docs/design/` | Source mockups for Atlas and the AI panel plus the approved direction. |
+
+## Data and exchange invariants
+
+- Each project can have multiple trees. Node identifiers do not change on rename or move. Preserve descendant identity and sibling order on subtree moves.
+- Parent edges cannot point outside the current tree or to a descendant. Optional cross-links do not redefine the parent hierarchy.
+- Stable, language-neutral type and status keys in data; translated labels in UI only.
+- Copy map: human-readable Markdown with stable IDs and the active revision. Scoped export omits out-of-branch content. Copy changes: explicit selected baseline, not the last copy operation. Prompt: selected tree or subtree plus supported patch format.
+- Import is a data operation, not execution: allowlisted edits only, schema and revision validation, no file or network commands. Preview changes without writing, apply only after the user confirms, and commit atomically with a revision-fenced undo path. Before AI changes, save a limited number of branch or tree checkpoints.
+- Never commit personal SQLite databases, exports, secrets, credentials, or private logs, including in a private repository. Local SQLite is not encrypted by default. No background calls to external AI or GitHub. The update button opens the private GitHub Releases page in an external tab; installed application data must survive an upgrade or uninstall.
+
+## Before calling a change done
+
+- Run the applicable Rust format, lint and test commands on actual code. Record what you ran, not only commands you intend to run.
+- Test through the visible UI: create a project, create/reparent a subtree, inspect a task, restart, export, preview an AI edit, cancel, then apply and undo.
+- Test invalid cycles, stale revisions, unknown IDs, locale fallback and Unicode; verify map navigation with keyboard and pointer.
+- Preserve the chosen layout, consistent spacing and one icon set. Keep colour and motion purposeful; re-render actual screens after changes. For polish reference, use [Unslop by Damir Sokolovsky](https://github.com/heydamir/unslop).

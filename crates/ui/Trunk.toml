@@ -1,0 +1,12 @@
+[build]
+target = "index.html"
+dist = "dist"
+public_url = "/"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 3000
+
+# Set --proxy-backend http://127.0.0.1:PORT/api when developing separately,
+# or serve dist/ directly from Axum for normal use.
+

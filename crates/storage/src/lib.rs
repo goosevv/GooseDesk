@@ -1,0 +1,526 @@
+//! SQLite persistence. Mutations and their one-level undo snapshot are atomic.
+use goosedesk_core::{ModelError, Tree, Workspace};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde::Serialize;
+use std::{collections::HashSet, path::Path, time::Duration};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum StorageError {
+    #[error("The workspace was changed. Reload it and try again.")]
+    Conflict,
+    #[error("There is no previous change to undo.")]
+    NoUndo,
+    #[error("This checkpoint does not exist.")]
+    CheckpointNotFound,
+    #[error(
+        "The checkpoint cannot be restored: its original parent is missing or a saved node ID belongs to another branch."
+    )]
+    CheckpointAttachment,
+    #[error("Unsupported database schema.")]
+    Schema,
+    #[error("Revision limit reached.")]
+    RevisionLimit,
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+pub struct Store(Connection);
+
+#[derive(Debug, Serialize)]
+pub struct Checkpoint {
+    pub id: String,
+    pub node_id: Option<String>,
+    pub title: String,
+    pub created_at: String,
+    pub revision: u64,
+}
+
+pub const CHECKPOINTS_PER_TREE: usize = 10;
+
+struct SavedCheckpoint {
+    project_id: String,
+    tree_id: String,
+    node_id: Option<String>,
+    tree: Tree,
+}
+
+impl Store {
+    pub fn open(path: impl AsRef<Path>, seed_demo: bool) -> Result<Self, StorageError> {
+        Self::initialize(Connection::open(path)?, seed_demo)
+    }
+
+    pub fn in_memory(seed_demo: bool) -> Result<Self, StorageError> {
+        Self::initialize(Connection::open_in_memory()?, seed_demo)
+    }
+
+    fn initialize(mut conn: Connection, seed_demo: bool) -> Result<Self, StorageError> {
+        conn.busy_timeout(Duration::from_secs(2))?;
+        let tx = transaction(&mut conn)?;
+        let version: u32 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version > 2 {
+            return Err(StorageError::Schema);
+        }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS workspace (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                snapshot TEXT NOT NULL,
+                previous TEXT
+            );
+            CREATE TABLE IF NOT EXISTS baselines (
+                project_id TEXT NOT NULL,
+                tree_id TEXT NOT NULL,
+                snapshot TEXT NOT NULL,
+                PRIMARY KEY(project_id, tree_id)
+            );
+            CREATE TABLE IF NOT EXISTS checkpoints (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT NOT NULL,
+                tree_id TEXT NOT NULL,
+                node_id TEXT,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                snapshot TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS checkpoint_scope ON checkpoints(project_id, tree_id, id DESC);
+            PRAGMA user_version = 2;",
+        )?;
+        let initial = if seed_demo {
+            Workspace::demo()
+        } else {
+            Workspace::default()
+        };
+        tx.execute(
+            "INSERT OR IGNORE INTO workspace(singleton,snapshot) VALUES(1, ?1)",
+            [serde_json::to_string(&initial)?],
+        )?;
+        tx.commit()?;
+        load(&conn)?.validate()?;
+        Ok(Self(conn))
+    }
+
+    pub fn workspace(&self) -> Result<Workspace, StorageError> {
+        load(&self.0)
+    }
+
+    /// Only a matching current revision may replace the snapshot.
+    pub fn replace(&mut self, next: Workspace) -> Result<Workspace, StorageError> {
+        self.mutate(next.revision, |_| Ok(next))
+    }
+
+    /// Runs the operation within a transaction and fences it by revision.
+    pub fn mutate<F>(&mut self, expected: u64, change: F) -> Result<Workspace, StorageError>
+    where
+        F: FnOnce(Workspace) -> Result<Workspace, ModelError>,
+    {
+        let tx = transaction(&mut self.0)?;
+        let before = with_revision(&tx, expected)?;
+        let next = change(before.clone())?;
+        let next = commit_change(&tx, &before, next)?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    /// Pre-AI checkpoint and patch write are part of the same transaction.
+    pub fn mutate_with_checkpoint<F>(
+        &mut self,
+        expected: u64,
+        project_id: &str,
+        tree_id: &str,
+        node_id: Option<&str>,
+        change: F,
+    ) -> Result<Workspace, StorageError>
+    where
+        F: FnOnce(Workspace) -> Result<Workspace, ModelError>,
+    {
+        let tx = transaction(&mut self.0)?;
+        let before = with_revision(&tx, expected)?;
+        let (_, tree) = before.tree(project_id, tree_id)?;
+        let next = change(before.clone())?;
+        let tree = node_id
+            .map(|id| tree.attached_branch(id))
+            .transpose()?
+            .unwrap_or_else(|| tree.clone());
+        let title = node_id
+            .and_then(|id| tree.nodes.iter().find(|n| n.id == id))
+            .map_or(&tree.title, |n| &n.title);
+        tx.execute(
+            "INSERT INTO checkpoints(project_id,tree_id,node_id,title,created_at,revision,snapshot)
+            VALUES(?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?5,?6)",
+            params![
+                project_id,
+                tree_id,
+                node_id,
+                title,
+                before.revision,
+                serde_json::to_string(&tree)?
+            ],
+        )?;
+        tx.execute("DELETE FROM checkpoints WHERE project_id=?1 AND tree_id=?2 AND id NOT IN (
+            SELECT id FROM checkpoints WHERE project_id=?1 AND tree_id=?2 ORDER BY id DESC LIMIT ?3)",
+            params![project_id, tree_id, CHECKPOINTS_PER_TREE])?;
+        let next = commit_change(&tx, &before, next)?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    pub fn checkpoints(
+        &mut self,
+        project_id: &str,
+        tree_id: &str,
+    ) -> Result<Vec<Checkpoint>, StorageError> {
+        let tx = self.0.transaction()?;
+        load(&tx)?.tree(project_id, tree_id)?;
+        let all = {
+            let mut stmt = tx.prepare(
+                "SELECT id,node_id,title,created_at,revision FROM checkpoints
+                WHERE project_id=?1 AND tree_id=?2 ORDER BY id DESC",
+            )?;
+            stmt.query_map(params![project_id, tree_id], |row| {
+                Ok(Checkpoint {
+                    id: row.get::<_, i64>(0)?.to_string(),
+                    node_id: row.get(1)?,
+                    title: row.get(2)?,
+                    created_at: row.get(3)?,
+                    revision: row.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+        };
+        tx.commit()?;
+        Ok(all)
+    }
+
+    /// A consistent read snapshot, with no write.
+    pub fn preview_checkpoint(
+        &mut self,
+        id: &str,
+        expected: u64,
+    ) -> Result<(Tree, Workspace, String, String), StorageError> {
+        let tx = self.0.transaction()?;
+        let before = with_revision(&tx, expected)?;
+        let saved = load_checkpoint(&tx, id)?;
+        let tree = before.tree(&saved.project_id, &saved.tree_id)?.1.clone();
+        let next = restore_snapshot(before, &saved)?;
+        tx.commit()?;
+        Ok((tree, next, saved.project_id, saved.tree_id))
+    }
+
+    pub fn restore_checkpoint(
+        &mut self,
+        id: &str,
+        expected: u64,
+    ) -> Result<Workspace, StorageError> {
+        let tx = transaction(&mut self.0)?;
+        let before = with_revision(&tx, expected)?;
+        let saved = load_checkpoint(&tx, id)?;
+        let next = restore_snapshot(before.clone(), &saved)?;
+        if before == next {
+            return Err(
+                ModelError::Invalid("The checkpoint matches the current workspace".into()).into(),
+            );
+        }
+        let next = commit_change(&tx, &before, next)?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    pub fn undo(&mut self, expected_revision: u64) -> Result<Workspace, StorageError> {
+        let tx = transaction(&mut self.0)?;
+        let current = load(&tx)?;
+        if current.revision != expected_revision {
+            return Err(StorageError::Conflict);
+        }
+        let previous: Option<String> = tx.query_row(
+            "SELECT previous FROM workspace WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )?;
+        let mut previous: Workspace = serde_json::from_str(&previous.ok_or(StorageError::NoUndo)?)?;
+        previous.revision = current
+            .revision
+            .checked_add(1)
+            .ok_or(StorageError::RevisionLimit)?;
+        previous.validate()?;
+        tx.execute(
+            "UPDATE workspace SET snapshot=?1, previous=NULL WHERE singleton=1",
+            [serde_json::to_string(&previous)?],
+        )?;
+        drop_deleted_baselines(&tx, &previous)?;
+        tx.commit()?;
+        Ok(previous)
+    }
+
+    pub fn set_baseline(&mut self, project_id: &str, tree_id: &str) -> Result<u64, StorageError> {
+        let tx = transaction(&mut self.0)?;
+        let ws = load(&tx)?;
+        let (_, tree) = ws.tree(project_id, tree_id)?;
+        tx.execute(
+            "INSERT INTO baselines(project_id,tree_id,snapshot) VALUES(?1,?2,?3)
+             ON CONFLICT(project_id,tree_id) DO UPDATE SET snapshot=excluded.snapshot",
+            params![project_id, tree_id, serde_json::to_string(tree)?],
+        )?;
+        tx.commit()?;
+        Ok(ws.revision)
+    }
+
+    pub fn export_data(
+        &mut self,
+        project_id: &str,
+        tree_id: &str,
+    ) -> Result<(Workspace, Option<Tree>), StorageError> {
+        let tx = self.0.transaction()?;
+        let ws = load(&tx)?;
+        ws.tree(project_id, tree_id)?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT snapshot FROM baselines WHERE project_id=?1 AND tree_id=?2",
+                params![project_id, tree_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        tx.commit()?;
+        let baseline = raw.map(|data| serde_json::from_str(&data)).transpose()?;
+        Ok((ws, baseline))
+    }
+}
+
+fn with_revision(conn: &Connection, expected: u64) -> Result<Workspace, StorageError> {
+    let ws = load(conn)?;
+    if ws.revision != expected {
+        return Err(StorageError::Conflict);
+    }
+    Ok(ws)
+}
+
+fn commit_change(
+    tx: &Transaction<'_>,
+    before: &Workspace,
+    mut next: Workspace,
+) -> Result<Workspace, StorageError> {
+    next.revision = before
+        .revision
+        .checked_add(1)
+        .ok_or(StorageError::RevisionLimit)?;
+    next.validate()?;
+    tx.execute(
+        "UPDATE workspace SET snapshot=?1, previous=?2 WHERE singleton=1",
+        params![
+            serde_json::to_string(&next)?,
+            serde_json::to_string(before)?
+        ],
+    )?;
+    drop_deleted_baselines(tx, &next)?;
+    Ok(next)
+}
+
+fn load_checkpoint(conn: &Connection, id: &str) -> Result<SavedCheckpoint, StorageError> {
+    let id = id
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or(StorageError::CheckpointNotFound)?;
+    let (project_id, tree_id, node_id, data) = conn
+        .query_row(
+            "SELECT project_id,tree_id,node_id,snapshot FROM checkpoints WHERE id=?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or(StorageError::CheckpointNotFound)?;
+    Ok(SavedCheckpoint {
+        project_id,
+        tree_id,
+        node_id,
+        tree: serde_json::from_str(&data)?,
+    })
+}
+
+fn restore_snapshot(mut ws: Workspace, saved: &SavedCheckpoint) -> Result<Workspace, StorageError> {
+    let tree = ws.tree_mut(&saved.project_id, &saved.tree_id)?;
+    if let Some(root) = saved.node_id.as_deref() {
+        let remove = if tree.nodes.iter().any(|n| n.id == root) {
+            tree.branch_ids(root)?
+        } else {
+            HashSet::new()
+        };
+        let restored_ids: HashSet<_> = saved.tree.nodes.iter().map(|n| n.id.as_str()).collect();
+        let root = saved
+            .tree
+            .nodes
+            .iter()
+            .find(|n| n.id == root)
+            .ok_or(StorageError::CheckpointAttachment)?;
+        if root.parent_id.as_deref().is_some_and(|parent| {
+            restored_ids.contains(parent)
+                || remove.contains(parent)
+                || !tree.nodes.iter().any(|n| n.id == parent)
+        }) || tree
+            .nodes
+            .iter()
+            .any(|n| !remove.contains(&n.id) && restored_ids.contains(n.id.as_str()))
+        {
+            return Err(StorageError::CheckpointAttachment);
+        }
+        let last = tree.nodes.iter().rposition(|n| remove.contains(&n.id));
+        let mut restored = saved.tree.nodes.iter().cloned();
+        let mut merged = Vec::with_capacity(tree.nodes.len() + saved.tree.nodes.len());
+        for (index, node) in std::mem::take(&mut tree.nodes).into_iter().enumerate() {
+            if remove.contains(&node.id) {
+                if let Some(next) = restored.next() {
+                    merged.push(next);
+                }
+                if Some(index) == last {
+                    merged.extend(&mut restored);
+                }
+            } else {
+                merged.push(node);
+            }
+        }
+        merged.extend(restored);
+        tree.nodes = merged;
+    } else {
+        *tree = saved.tree.clone();
+    }
+    // Also rejects saved IDs reused in a different project/tree.
+    ws.validate()
+        .map_err(|_| StorageError::CheckpointAttachment)?;
+    Ok(ws)
+}
+
+fn transaction(conn: &mut Connection) -> Result<Transaction<'_>, StorageError> {
+    Ok(conn.transaction_with_behavior(TransactionBehavior::Immediate)?)
+}
+
+fn load(conn: &Connection) -> Result<Workspace, StorageError> {
+    let data: String = conn.query_row(
+        "SELECT snapshot FROM workspace WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&data)?)
+}
+
+fn drop_deleted_baselines(tx: &Transaction<'_>, ws: &Workspace) -> Result<(), StorageError> {
+    let mut stmt = tx.prepare("SELECT project_id, tree_id FROM baselines")?;
+    let scopes = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for (project, tree) in scopes {
+        if ws.tree(&project, &tree).is_err() {
+            tx.execute(
+                "DELETE FROM baselines WHERE project_id=?1 AND tree_id=?2",
+                params![project, tree],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacement_is_fenced_and_undo_is_monotonic() {
+        let mut store = Store::in_memory(true).unwrap();
+        let before = store.workspace().unwrap();
+        let mut after = before.clone();
+        after.projects[0].title = "Робоча мапа".into();
+        assert_eq!(store.replace(after).unwrap().revision, 1);
+        assert!(matches!(
+            store.replace(before.clone()),
+            Err(StorageError::Conflict)
+        ));
+        assert!(matches!(store.undo(0), Err(StorageError::Conflict)));
+        let mut undo = store.undo(1).unwrap();
+        assert_eq!(undo.revision, 2);
+        undo.revision = 0;
+        assert_eq!(undo, before);
+        assert!(matches!(store.undo(2), Err(StorageError::NoUndo)));
+    }
+
+    #[test]
+    fn baseline_is_not_changed_on_edit() {
+        let mut store = Store::in_memory(true).unwrap();
+        store.set_baseline("demo-goosetv", "demo-roadmap").unwrap();
+        let mut ws = store.workspace().unwrap();
+        ws.projects[0].trees[0].title = "Roadmap".into();
+        store.replace(ws).unwrap();
+        let (now, baseline) = store.export_data("demo-goosetv", "demo-roadmap").unwrap();
+        assert_eq!(now.projects[0].trees[0].title, "Roadmap");
+        assert_eq!(baseline.unwrap().title, "Дорожная карта");
+    }
+
+    #[test]
+    fn reopening_keeps_workspace_even_if_seed_option_changes() {
+        let path = std::env::temp_dir().join(format!(
+            "goosedesk-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut store = Store::open(&path, false).unwrap();
+        store.replace(Workspace::demo()).unwrap();
+        drop(store);
+        let ws = Store::open(&path, false).unwrap().workspace().unwrap();
+        assert_eq!(ws.revision, 1);
+        assert_eq!(ws.projects[0].id, "demo-goosetv");
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn checkpoint_cap_and_guarded_attachment() {
+        let mut store = Store::in_memory(true).unwrap();
+        for revision in 0..12 {
+            store
+                .mutate_with_checkpoint(
+                    revision,
+                    "demo-goosetv",
+                    "demo-roadmap",
+                    Some("demo-tv"),
+                    |mut ws| {
+                        ws.projects[0].trees[0].nodes[1].title = format!("Samsung {revision}");
+                        Ok(ws)
+                    },
+                )
+                .unwrap();
+        }
+        let history = store.checkpoints("demo-goosetv", "demo-roadmap").unwrap();
+        assert_eq!(history.len(), CHECKPOINTS_PER_TREE);
+        assert_eq!(history[0].revision, 11);
+        assert_eq!(history.last().unwrap().revision, 2);
+        let new_id = &history[0].id;
+
+        let mut change = store.workspace().unwrap();
+        let tree = &mut change.projects[0].trees[0];
+        tree.nodes.retain(|n| n.id != "demo-root");
+        for node in &mut tree.nodes {
+            if node.parent_id.as_deref() == Some("demo-root") {
+                node.parent_id = None;
+            }
+        }
+        let after = store.replace(change).unwrap();
+        assert!(matches!(
+            store.restore_checkpoint(new_id, 13),
+            Err(StorageError::CheckpointAttachment)
+        ));
+        assert_eq!(store.workspace().unwrap(), after);
+    }
+}
