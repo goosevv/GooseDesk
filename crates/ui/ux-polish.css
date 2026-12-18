@@ -64,6 +64,12 @@
 .inspector h2{font-size:20px;margin:2px 0}
 .inspector .selected-next{min-height:47px}
 .inspector .selected-next p{margin:3px 0}
+.inspector .selected-next{min-width:0}
+.next-card-link{display:flex;align-items:center;gap:6px;min-height:28px;max-width:100%;padding:2px 5px;margin-inline-start:-5px;border-radius:5px;color:var(--accent);text-align:start;font-weight:600}
+.next-card-link span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.next-card-link .ico{width:15px;height:15px}
+.next-card-link:not(:disabled):hover{background:var(--selected)}
+.next-step-note{margin:4px 0 5px}
 .update-link{text-align:left;min-height:28px;padding:3px 5px;border-radius:6px;width:100%}
 .update-link:hover{background:var(--quiet-hover,#eaece7)}
 .update-dialog .update-content{display:grid;gap:13px;align-items:start;justify-items:start;overflow-wrap:anywhere}

@@ -35,6 +35,10 @@ function Run-Checked {
 if ($PreviousInstaller) { if (!$PreviousManifest) {throw 'Previous manifest required'}; Install-Checked $PreviousInstaller $PreviousManifest; Run-Checked }
 Install-Checked $Installer $Manifest
 Run-Checked
+
+# Windows PowerShell loads the desktop UI Automation assemblies from Windows.
+& powershell.exe -NoLogo -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'windows-save-as-cancel.ps1') -Exe (Join-Path $dir 'app\GooseDesk.exe')
+if ($LASTEXITCODE -ne 0) { throw 'Native Save As smoke failed' }
 # Uninstaller may relaunch a detached child; poll registry and filesystem rather than trusting its launcher alone.
 $p=Start-Process -FilePath (Join-Path $dir 'Uninstall.exe') -ArgumentList '/S' -PassThru
 if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) {throw 'Uninstaller failed'}

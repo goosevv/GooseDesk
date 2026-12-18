@@ -1,13 +1,16 @@
-//! User-initiated downloads only. Markdown uses the canonical whole-tree route;
+//! User-initiated downloads only. File options never change AI exports.
 //! PNG draws a separate image of the layout, not the view, DOM, zoom or camera.
-use crate::{App, Icon, Lang, W, api, canvas, focus_after_render, model::Tree, status, trap_tab};
+use crate::{
+    App, Icon, Lang, W, api, canvas, focus_after_render, model::Tree, put_setting, setting, status,
+    trap_tab,
+};
 use leptos::prelude::*;
 use std::collections::HashMap;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{
-    Blob, BlobPropertyBag, CanvasRenderingContext2d as Context, Document, Element,
-    HtmlAnchorElement, HtmlCanvasElement, HtmlElement, Node, PointerEvent, Url,
+    Blob, CanvasRenderingContext2d as Context, Document, Element, HtmlCanvasElement, HtmlElement,
+    Node, PointerEvent,
 };
 
 const MAX_SIDE: f64 = 8192.0;
@@ -49,43 +52,6 @@ fn filename(title: &str, extension: &str, region: bool) -> String {
     )
 }
 
-fn download(blob: &Blob, name: &str) -> Result<()> {
-    let document = document()?;
-    let body = document.body().ok_or(JsValue::NULL)?;
-    let anchor: HtmlAnchorElement = document.create_element("a")?.dyn_into()?;
-    anchor.set_download(name);
-    anchor.set_attribute("hidden", "")?;
-    let url = Url::create_object_url_with_blob(blob)?;
-    anchor.set_href(&url);
-    let result = body.append_child(&anchor).map(|_| {
-        anchor.click();
-        anchor.remove();
-    });
-    if result.is_err() {
-        let _ = Url::revoke_object_url(&url);
-    } else if let Some(window) = web_sys::window() {
-        // Keep the blob alive until native WebView/Browser accepts the download.
-        let pending = url.clone();
-        let cleanup = Closure::once_into_js(move || {
-            let _ = Url::revoke_object_url(&pending);
-        });
-        if window
-            .set_timeout_with_callback_and_timeout_and_arguments_0(cleanup.unchecked_ref(), 30_000)
-            .is_err()
-        {
-            let _ = Url::revoke_object_url(&url);
-        }
-    }
-    result
-}
-
-fn markdown_blob(text: &str) -> Result<Blob> {
-    let parts = js_sys::Array::of1(&JsValue::from_str(text));
-    let options = BlobPropertyBag::new();
-    options.set_type("text/markdown;charset=utf-8");
-    Blob::new_with_str_sequence_and_options(&parts, &options)
-}
-
 #[derive(Clone, Copy)]
 enum Format {
     Markdown,
@@ -93,10 +59,24 @@ enum Format {
     Crop,
 }
 
+const TITLE_SETTING: &str = "goosedesk.export.tree-title";
+const STATUS_SETTING: &str = "goosedesk.export.task-statuses";
+const THEME_SETTING: &str = "goosedesk.export.png-theme";
+
+#[derive(Clone, Copy)]
+struct Options {
+    title: bool,
+    statuses: bool,
+    dark: bool,
+}
+
 #[component]
 pub(crate) fn TreeExport(a: App) -> impl IntoView {
     let open = RwSignal::new(false);
     let pending = RwSignal::new(false);
+    let include_title = RwSignal::new(setting(TITLE_SETTING).as_deref() != Some("false"));
+    let include_statuses = RwSignal::new(setting(STATUS_SETTING).as_deref() != Some("false"));
+    let theme = RwSignal::new(setting(THEME_SETTING).unwrap_or_default());
     let crop = StoredValue::new_local(None::<(HtmlCanvasElement, String)>);
     let choosing = RwSignal::new(false);
     let allowed = move || {
@@ -117,43 +97,69 @@ pub(crate) fn TreeExport(a: App) -> impl IntoView {
         };
         a.error.set(String::new());
         pending.set(true);
-        let dark = a.dark.get_untracked();
+        let options = Options {
+            title: include_title.get_untracked(),
+            statuses: include_statuses.get_untracked(),
+            dark: theme.with_untracked(|value| match value.as_str() {
+                "light" => false,
+                "dark" => true,
+                _ => a.dark.get_untracked(),
+            }),
+        };
+        let file_title = if options.title {
+            snapshot.title.clone()
+        } else {
+            String::new()
+        };
         let lang = a.lang.get_untracked();
         spawn_local(async move {
             match format {
                 Format::Markdown => {
-                    let result = api::export(&project, &tree, "markdown", None).await;
-                    if pending.try_get_untracked().is_none() || a.ids() != (project, tree) {
+                    let scope = (project, tree);
+                    let result =
+                        api::tree_markdown(&scope.0, &scope.1, options.title, options.statuses)
+                            .await;
+                    if pending.try_get_untracked().is_none() || a.ids() != scope {
                         let _ = pending.try_set(false);
                         return;
                     }
                     match result {
                         Ok(text) => {
-                            if markdown_blob(&text)
-                                .and_then(|blob| {
-                                    download(&blob, &filename(&snapshot.title, "md", false))
-                                })
-                                .is_err()
-                            {
-                                a.error.set(a.label(W::ExportFailed).into());
-                            }
+                            let result = match crate::export_save::text(
+                                &text,
+                                "text/markdown;charset=utf-8",
+                            ) {
+                                Ok(blob) => {
+                                    crate::export_save::save(
+                                        &blob,
+                                        &filename(&file_title, "md", false),
+                                        lang.code(),
+                                    )
+                                    .await
+                                }
+                                Err(error) => Err(error),
+                            };
+                            crate::export_save::report(a, result);
                         }
                         Err(err) => a.fail(err, W::ExportFailed),
                     }
+                    if a.ids() == scope {
+                        focus_after_render(".tree-export-trigger");
+                    }
                 }
-                Format::Full | Format::Crop => match render(&snapshot, dark, lang) {
+                Format::Full | Format::Crop => match render(&snapshot, options, lang) {
                     Ok(image) if matches!(format, Format::Full) => {
-                        save_png(image, filename(&snapshot.title, "png", false), a, pending);
+                        save_png(image, filename(&file_title, "png", false), a, pending);
                         return;
                     }
                     Ok(image) => {
-                        crop.set_value(Some((image, filename(&snapshot.title, "png", true))));
+                        crop.set_value(Some((image, filename(&file_title, "png", true))));
                         choosing.set(true);
                     }
                     Err(warning) => a.error.set(a.label(warning).into()),
                 },
             }
-            pending.set(false);
+            let _ = pending.try_set(false);
         });
     };
     view! {
@@ -172,6 +178,33 @@ pub(crate) fn TreeExport(a: App) -> impl IntoView {
                 <Icon name="download"/>{move||a.s(if pending.get(){W::ExportPreparing}else{W::ExportTree})}
             </button>
             <div id="tree-export-options" class="tree-export-options" hidden=move||!open.get()||!allowed()>
+                <fieldset class="tree-export-inclusions">
+                    <legend>{move||a.s(W::ExportOptions)}</legend>
+                    <label><input type="checkbox" prop:checked=move||include_title.get()
+                        on:change=move|e|{
+                            let selected=event_target_checked(&e);
+                            put_setting(TITLE_SETTING,if selected{"true"}else{"false"});
+                            include_title.set(selected);
+                        }/>{move||a.s(W::ExportIncludeTitle)}</label>
+                    <label><input type="checkbox" prop:checked=move||include_statuses.get()
+                        on:change=move|e|{
+                            let selected=event_target_checked(&e);
+                            put_setting(STATUS_SETTING,if selected{"true"}else{"false"});
+                            include_statuses.set(selected);
+                        }/>{move||a.s(W::ExportIncludeStatuses)}</label>
+                    <label class="tree-export-theme"><span>{move||a.s(W::ExportPngTheme)}</span>
+                        <select prop:value=move||theme.with(|v|match v.as_str(){"light"=>"light","dark"=>"dark",_=>"auto"})
+                            on:change=move|e|{
+                                let style=event_target_value(&e);
+                                put_setting(THEME_SETTING,&style);
+                                theme.set(style);
+                            }>
+                            <option value="auto">{move||a.s(W::ExportCurrentTheme)}</option>
+                            <option value="light">{move||a.s(W::ExportLightTheme)}</option>
+                            <option value="dark">{move||a.s(W::ExportDarkTheme)}</option>
+                        </select>
+                    </label>
+                </fieldset>
                 <button type="button" data-export-format="markdown" on:click=move|_|start(Format::Markdown)>{move||a.s(W::ExportMarkdown)}</button>
                 <button type="button" data-export-format="png" on:click=move|_|start(Format::Full)>{move||a.s(W::ExportPng)}</button>
                 <button type="button" data-export-format="region" on:click=move|_|start(Format::Crop)>{move||a.s(W::ExportRegion)}</button>
@@ -351,10 +384,17 @@ fn save_png(image: HtmlCanvasElement, name: String, a: App, pending: RwSignal<bo
     let callback = Closure::once_into_js(move |blob: Option<Blob>| {
         image.set_width(1);
         image.set_height(1); // Release the raster as soon as encoding finishes.
-        if blob.and_then(|blob| download(&blob, &name).ok()).is_none() {
-            a.error.set(a.label(W::ExportFailed).into());
-        }
-        let _ = pending.try_set(false);
+        let lang = a.lang.get_untracked().code();
+        spawn_local(async move {
+            let result = match blob {
+                Some(blob) => crate::export_save::save(&blob, &name, lang).await,
+                None => Err(W::ExportWriteFailed),
+            };
+            crate::export_save::report(a, result);
+            if pending.try_set(false).is_some() {
+                focus_after_render(".tree-export-trigger");
+            }
+        });
     });
     if png.to_blob(callback.unchecked_ref()).is_err() {
         png.set_width(1);
@@ -380,10 +420,16 @@ fn resolution(w: f64, h: f64) -> Option<(u32, u32, f64)> {
     ))
 }
 
-fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvasElement, W> {
+fn render(tree: &Tree, options: Options, lang: Lang) -> std::result::Result<HtmlCanvasElement, W> {
+    let Options {
+        title,
+        statuses,
+        dark,
+    } = options;
     let mut positions = canvas::base_layout(tree);
+    let layout = canvas::Layout::load(&tree.id);
     for p in &mut positions {
-        if let Some((x, y)) = canvas::read_offset(&tree.id, &p.node.id) {
+        if let Some((x, y)) = layout.offset(&tree.id, &p.node.id) {
             p.x += x;
             p.y += y;
         }
@@ -420,9 +466,11 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
         ctx.set_fill_style_str(muted);
         ctx.set_font("600 12px system-ui, sans-serif");
         ctx.fill_text("GOOSEDESK", 32., 29.)?;
-        ctx.set_fill_style_str(ink);
-        ctx.set_font("600 24px system-ui, sans-serif");
-        fit_text(&ctx, &tree.title, 32., 60., w - 64., 1, 20.)?;
+        if title {
+            ctx.set_fill_style_str(ink);
+            ctx.set_font("600 24px system-ui, sans-serif");
+            fit_text(&ctx, &tree.title, 32., 60., w - 64., 1, 20.)?;
+        }
         let x_offset = PADDING - left;
         let y_offset = PADDING + HEAD - top;
         ctx.translate(x_offset, y_offset)?;
@@ -438,7 +486,14 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
                     (from.x, from.y, from.width),
                     (to.x, to.y, to.width),
                 );
-                draw_edge(&ctx, points, &to.node.status, dark, Some(muted))?;
+                draw_edge(
+                    &ctx,
+                    points,
+                    statuses.then_some(to.node.status.as_str()),
+                    dark,
+                    line,
+                    Some(muted),
+                )?;
             }
         }
         for p in &positions {
@@ -446,7 +501,14 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
                 let (x0, y0, x1, y1) = (parent.x + parent.width, parent.y + 1, p.x, p.y + 1);
                 let bend = canvas::link_bend(x0, x1);
                 let points = [(x0, y0), (x0 + bend, y0), (x1 - bend, y1), (x1, y1)];
-                draw_edge(&ctx, points, &p.node.status, dark, None)?;
+                draw_edge(
+                    &ctx,
+                    points,
+                    statuses.then_some(p.node.status.as_str()),
+                    dark,
+                    line,
+                    None,
+                )?;
             }
         }
         // Cards must keep their solid borders, even when the last edge is dashed.
@@ -466,23 +528,25 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
             ctx.set_fill_style_str(ink);
             ctx.set_font("600 15px system-ui, sans-serif");
             fit_text(&ctx, &p.node.title, x + 12., y + 21., w - 24., 2, 17.)?;
-            let color = match (dark, p.node.status.as_str()) {
-                (true, "doing") => "#75d493",
-                (false, "doing") => "#32894f",
-                (true, "frozen") => "#a6c7ff",
-                (false, "frozen") => "#2e5d9c",
-                (true, "done") => "#a1c8c9",
-                (false, "done") => "#407876",
-                (true, _) => "#e7ba54",
-                (false, _) => "#a57310",
-            };
-            ctx.set_fill_style_str(color);
-            ctx.begin_path();
-            ctx.arc(x + 16., y + 56., 3.5, 0., std::f64::consts::TAU)?;
-            ctx.fill();
-            ctx.set_fill_style_str(muted);
-            ctx.set_font("12px system-ui, sans-serif");
-            ctx.fill_text(status(lang, &p.node.status), x + 26., y + 60.)?;
+            if statuses {
+                let color = match (dark, p.node.status.as_str()) {
+                    (true, "doing") => "#75d493",
+                    (false, "doing") => "#32894f",
+                    (true, "frozen") => "#a6c7ff",
+                    (false, "frozen") => "#2e5d9c",
+                    (true, "done") => "#a1c8c9",
+                    (false, "done") => "#407876",
+                    (true, _) => "#e7ba54",
+                    (false, _) => "#a57310",
+                };
+                ctx.set_fill_style_str(color);
+                ctx.begin_path();
+                ctx.arc(x + 16., y + 56., 3.5, 0., std::f64::consts::TAU)?;
+                ctx.fill();
+                ctx.set_fill_style_str(muted);
+                ctx.set_font("12px system-ui, sans-serif");
+                ctx.fill_text(status(lang, &p.node.status), x + 26., y + 60.)?;
+            }
         }
         if positions.is_empty() {
             ctx.set_fill_style_str(muted);
@@ -501,20 +565,22 @@ fn render(tree: &Tree, dark: bool, lang: Lang) -> std::result::Result<HtmlCanvas
 fn draw_edge(
     ctx: &Context,
     points: [(i32, i32); 4],
-    status: &str,
+    status: Option<&str>,
     dark: bool,
+    neutral: &str,
     arrow_color: Option<&str>,
 ) -> Result<()> {
     let stroke = match (dark, status) {
-        (false, "todo") => "#896900",
-        (true, "todo") => "#e7ba54",
-        (false, "frozen") => "#3a68a5",
-        (true, "frozen") => "#8db8f6",
+        (_, None) => neutral,
+        (false, Some("todo")) => "#896900",
+        (true, Some("todo")) => "#e7ba54",
+        (false, Some("frozen")) => "#3a68a5",
+        (true, Some("frozen")) => "#8db8f6",
         (false, _) => "#287346",
         (true, _) => "#75d493",
     };
     let dash: &[f64] = match status {
-        "todo" | "doing" => &[4., 6.],
+        Some("todo" | "doing") => &[4., 6.],
         _ => &[],
     };
     let dash = dash

@@ -34,26 +34,80 @@ pub(super) struct Placement {
 
 impl Placement {
     pub fn new(base: Point, offset_limit: i32, moving: Card, obstacles: Vec<Card>) -> Self {
-        let bounds = Rect {
-            left: base.0 - offset_limit,
-            right: base.0 + offset_limit,
-            top: base.1 - offset_limit,
-            bottom: base.1 + offset_limit,
+        let mut placement = Self::group(
+            offset_limit,
+            &[(moving, (moving.anchor.0 - base.0, moving.anchor.1 - base.1))],
+            &obstacles,
+        );
+        placement.bounds.left += moving.anchor.0;
+        placement.bounds.right += moving.anchor.0;
+        placement.bounds.top += moving.anchor.1;
+        placement.bounds.bottom += moving.anchor.1;
+        for r in &mut placement.blocked {
+            r.left += moving.anchor.0;
+            r.right += moving.anchor.0;
+            r.top += moving.anchor.1;
+            r.bottom += moving.anchor.1;
+        }
+        placement
+    }
+
+    /// Find one common translation. Every member keeps its relative position,
+    /// and stationary cards (including disconnected ones) never move.
+    pub fn group(limit: i32, moving: &[(Card, Point)], obstacles: &[Card]) -> Self {
+        let mut bounds = Rect {
+            left: -2 * limit,
+            right: 2 * limit,
+            top: -2 * limit,
+            bottom: 2 * limit,
         };
-        let blocked = obstacles
-            .into_iter()
-            .filter_map(|card| {
+        let mut envelope = Rect {
+            left: i32::MAX,
+            right: i32::MIN,
+            top: i32::MAX,
+            bottom: i32::MIN,
+        };
+        for &(card, offset) in moving {
+            bounds.left = bounds.left.max(-limit - offset.0);
+            bounds.right = bounds.right.min(limit - offset.0);
+            bounds.top = bounds.top.max(-limit - offset.1);
+            bounds.bottom = bounds.bottom.min(limit - offset.1);
+            let (x, y) = card.anchor;
+            envelope.left = envelope.left.min(x);
+            envelope.right = envelope.right.max(x + card.width);
+            envelope.top = envelope.top.min(y - card.half_height);
+            envelope.bottom = envelope.bottom.max(y + card.half_height);
+        }
+        let mut blocked = Vec::new();
+        let mut add = |rect: Rect| {
+            for card in obstacles {
                 let (x, y) = card.anchor;
-                let dy = moving.half_height + card.half_height + GAP - 1;
-                let rect = Rect {
-                    left: (x - moving.width - GAP + 1).max(bounds.left),
-                    right: (x + card.width + GAP - 1).min(bounds.right),
-                    top: (y - dy).max(bounds.top),
-                    bottom: (y + dy).min(bounds.bottom),
+                let forbid = Rect {
+                    left: (x - rect.right - GAP + 1).max(bounds.left),
+                    right: (x + card.width - rect.left + GAP - 1).min(bounds.right),
+                    top: (y - card.half_height - rect.bottom - GAP + 1).max(bounds.top),
+                    bottom: (y + card.half_height - rect.top + GAP - 1).min(bounds.bottom),
                 };
-                (rect.left <= rect.right && rect.top <= rect.bottom).then_some(rect)
-            })
-            .collect();
+                if forbid.left <= forbid.right && forbid.top <= forbid.bottom {
+                    blocked.push(forbid);
+                }
+            }
+        };
+        if moving.len().saturating_mul(obstacles.len()) > 8192 {
+            // Avoid quadratic pair tables for enormous selections. A
+            // conservative box may snap farther but can never overlap cards.
+            add(envelope);
+        } else {
+            for &(card, _) in moving {
+                let (x, y) = card.anchor;
+                add(Rect {
+                    left: x,
+                    right: x + card.width,
+                    top: y - card.half_height,
+                    bottom: y + card.half_height,
+                });
+            }
+        }
         Self { bounds, blocked }
     }
 
@@ -188,6 +242,24 @@ mod tests {
             width,
             half_height,
         }
+    }
+
+    #[test]
+    fn group_keeps_shape_and_intersects_every_members_offset_bounds() {
+        let moving = [
+            (card((0, 0), 40, 10), (90, 0)),
+            (card((0, 100), 40, 10), (-20, 0)),
+        ];
+        let p = Placement::group(100, &moving, &[card((135, 110), 50, 14)]);
+        assert_eq!(p.nearest((27, 0)), Some((10, 0)));
+        assert_eq!(p.nearest((-100, 0)), Some((-80, 0)));
+        let p = Placement::group(400, &moving, &[card((135, 110), 50, 14)]);
+        assert_eq!(p.nearest((100, 0)), Some((83, 0)));
+        // Gap between the group's two cards rather than blocking its full bounding box.
+        assert_eq!(
+            Placement::group(400, &moving, &[card((100, 50), 60, 10)]).nearest((100, 0)),
+            Some((100, 0))
+        );
     }
 
     #[test]

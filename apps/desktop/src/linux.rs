@@ -48,7 +48,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     tauri::Builder::default()
         .manage(crate::unix_review::Native::for_run(smoke))
+        .manage(crate::export_save::ExportSave::for_run(smoke))
         .invoke_handler(tauri::generate_handler![
+            crate::export_save::save_export_file,
             crate::unix_review::codex_open_review,
             crate::unix_review::claude_open_review,
             crate::unix_review::codex_review,
@@ -74,6 +76,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .inner_size(1360.0, 900.0)
                     .min_inner_size(720.0, 500.0)
                     .initialization_script(crate::unix_review::MARKER)
+                    .initialization_script(crate::export_save::MARKER)
                     .devtools(false)
                     .on_permission_request(|_, _| PermissionResponse::Deny)
                     .on_navigation(move |url| {

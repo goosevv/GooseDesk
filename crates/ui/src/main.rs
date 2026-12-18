@@ -6,10 +6,12 @@ mod card_relations;
 mod codex_desktop;
 mod comment_actions;
 mod daily;
+mod export_save;
 mod icons;
 mod language_picker;
 mod locale;
 mod model;
+mod next_step;
 mod node_menu;
 mod project_actions;
 mod project_links;
@@ -27,7 +29,7 @@ use node_menu::NodeMenu;
 use serde_json::Value;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-use web_sys::{Blob, BlobPropertyBag, FormData, HtmlAnchorElement, HtmlFormElement, Url};
+use web_sys::{FormData, HtmlFormElement};
 
 #[derive(Copy, Clone, PartialEq)]
 enum Dialog {
@@ -408,25 +410,18 @@ impl App {
     }
     fn download(self) {
         let data = self.exported.get_untracked();
-        let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        if data.is_empty() {
             return;
-        };
-        let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(&data));
-        let options = BlobPropertyBag::new();
-        options.set_type("text/markdown;charset=utf-8");
-        if let Ok(blob) = Blob::new_with_str_sequence_and_options(&parts, &options) {
-            if let Ok(url) = Url::create_object_url_with_blob(&blob) {
-                if let Ok(anchor) = doc
-                    .create_element("a")
-                    .and_then(|e| e.dyn_into::<HtmlAnchorElement>().map_err(Into::into))
-                {
-                    anchor.set_href(&url);
-                    anchor.set_download(&format!("GooseDesk-{}.md", self.tab.get_untracked()));
-                    anchor.click();
-                }
-                let _ = Url::revoke_object_url(&url);
-            }
         }
+        let name = format!("GooseDesk-{}.md", self.tab.get_untracked());
+        let lang = self.lang.get_untracked().code();
+        spawn_local(async move {
+            let result = match export_save::text(&data, "text/markdown;charset=utf-8") {
+                Ok(blob) => export_save::save(&blob, &name, lang).await,
+                Err(error) => Err(error),
+            };
+            export_save::report(self, result);
+        });
     }
     fn baseline(self) {
         if self.branch_scope.get_untracked() || !self.begin() {
@@ -843,18 +838,19 @@ fn Inspector(a: App) -> impl IntoView {
     view! { <section class="inspector">
         {move||{
             let chosen=a.node.get();
-            let node=a.tree_view().and_then(|t|t.nodes.into_iter().find(|n| n.id==chosen));
-            match node {
-                Some(node)=> {
+            let tree=a.tree_view();
+            let node=tree.as_ref().and_then(|t|t.nodes.iter().find(|n| n.id==chosen).cloned());
+            match node.zip(tree.as_ref()) {
+                Some((node,tree))=> {
                     let kind_code=node.kind;
                     let status_code=node.status; let status_color=status_code.clone();
-                    let next=node.next_step;
+                    let target=next_step::linked_step(tree,&node.id).map(|n|(n.id.clone(),n.title.clone()));
                     view!{
                         <div class="selected-detail"><small class="quiet">{move||a.s(W::Selected)}</small><h2>{node.title}</h2>
                             <div class="detail-state"><span>{move||kind(a.lang.get(), &kind_code)}</span><small data-status=status_color>{move||status(a.lang.get(),&status_code)}</small></div>
                             <card_relations::ProjectBadge a project_id=node.linked_project_id.clone()/>
                         </div>
-                        <div class="selected-next"><small class="quiet">{move||a.s(W::Next)}</small><p>{move||if next.is_empty(){a.s(W::NoDetails).into()}else{next.clone()}}</p>
+                        <div class="selected-next"><next_step::NextStep a source=node.id.clone() target manual=node.next_step/>
                         <span class="inspector-note">{node.notes}</span><canvas::Comments a node_id=node.id comments=node.comments/></div>
                         <div class="inspector-node-actions">
                             <button class="secondary quick-child-trigger" disabled=move||a.preview.get().is_some()||a.busy.get()
@@ -1091,7 +1087,7 @@ fn DialogView(a: App) -> impl IntoView {
                                 <option value="" selected=parent.is_empty()>{move||a.s(W::Root)}</option>
                                 {nodes.into_iter().map(|r|{let chosen=r.id==parent;view!{<option value=r.id selected=chosen>{r.title}</option>}}).collect_view()}
                             </select></label>
-                            <label class="field">{move||a.s(W::Next)}<input name="next_step" value=next maxlength="1000"/></label>
+                            <label class="field">{move||a.s(W::NextNote)}<input name="next_step" value=next maxlength="1000"/></label>
                             <label class="field">{move||a.s(W::Notes)}<textarea name="notes" rows="4" maxlength="16000" prop:value=notes></textarea></label>
                         })}
                         <div class="modal-actions"><button class="secondary" type="button" disabled=move||a.busy.get() on:click=move|_|a.close_dialog()>{move||a.s(W::Cancel)}</button>

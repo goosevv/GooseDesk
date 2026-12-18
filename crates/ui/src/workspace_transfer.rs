@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::{collections::HashSet, rc::Rc};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-use web_sys::{Blob, BlobPropertyBag, File, HtmlAnchorElement, HtmlInputElement, Url};
+use web_sys::{File, HtmlInputElement};
 
 const MAX_BYTES: f64 = 8.0 * 1024.0 * 1024.0;
 const FILE_NAME: &str = "GooseDesk.goosedesk";
@@ -242,16 +242,41 @@ impl Transfer {
             if !self.current(epoch) {
                 return;
             }
-            self.work.set(false);
             match result {
-                Ok(contents) if save_file(&contents) => {
-                    self.receipt.set(Some(W::TransferExported));
+                Ok(contents) => {
+                    let result =
+                        match crate::export_save::text(&contents, "application/json;charset=utf-8")
+                        {
+                            Ok(blob) => {
+                                crate::export_save::save(
+                                    &blob,
+                                    FILE_NAME,
+                                    self.a.lang.get_untracked().code(),
+                                )
+                                .await
+                            }
+                            Err(error) => Err(error),
+                        };
+                    if !self.current(epoch) {
+                        return;
+                    }
+                    match result {
+                        Ok(crate::export_save::Outcome::Saved) => {
+                            self.receipt.set(Some(W::ExportSaved))
+                        }
+                        Ok(crate::export_save::Outcome::Cancelled) => {
+                            self.receipt.set(Some(W::ExportCancelled))
+                        }
+                        Ok(crate::export_save::Outcome::BrowserDownload) => {
+                            self.receipt.set(Some(W::TransferExported))
+                        }
+                        Err(error) => self.error.set(Some((error, String::new()))),
+                    }
                 }
-                Ok(_) => self
-                    .error
-                    .set(Some((W::TransferExportFailed, String::new()))),
                 Err(e) => self.note_error(W::TransferExportFailed, e),
             }
+            self.work.set(false);
+            focus_after_render("#workspace-transfer-save");
             if self.recovery.get_untracked().is_none() {
                 self.recovery_status();
             }
@@ -428,15 +453,19 @@ fn keys(workspace: &Workspace) -> impl Iterator<Item = (&str, &str)> {
 }
 
 fn placed(workspace: &Workspace) -> Vec<Position> {
-    let mut seen = HashSet::new();
-    keys(workspace)
-        .filter(|pair| seen.insert(*pair))
-        .filter_map(|(tree_id, node_id)| {
-            canvas::read_offset(tree_id, node_id).map(|(x, y)| Position {
-                tree_id: tree_id.to_string(),
-                node_id: node_id.to_string(),
-                x,
-                y,
+    workspace
+        .projects
+        .iter()
+        .flat_map(|p| &p.trees)
+        .flat_map(|tree| {
+            let layout = canvas::Layout::load(&tree.id);
+            tree.nodes.iter().filter_map(move |node| {
+                layout.offset(&tree.id, &node.id).map(|(x, y)| Position {
+                    tree_id: tree.id.clone(),
+                    node_id: node.id.clone(),
+                    x,
+                    y,
+                })
             })
         })
         .collect()
@@ -449,6 +478,12 @@ fn update_placements(before: &Workspace, after: &Workspace, positions: &[Positio
     };
     let incoming: HashSet<_> = keys(after).collect();
     let mut ok = true;
+    let trees: HashSet<_> = before
+        .projects
+        .iter()
+        .chain(&after.projects)
+        .flat_map(|p| p.trees.iter().map(|t| t.id.as_str()))
+        .collect();
     for (tree, node) in keys(before).chain(incoming.iter().copied()) {
         if store.remove_item(&canvas::offset_key(tree, node)).is_err() {
             ok = false;
@@ -473,43 +508,16 @@ fn update_placements(before: &Workspace, after: &Workspace, positions: &[Positio
             ok = false;
         }
     }
+    // Remove old group overrides only after all incoming legacy keys have been
+    // written. On a failure, the durable group record remains recoverable.
+    if ok {
+        for tree in trees {
+            if store.remove_item(&canvas::batch_key(tree)).is_err() {
+                ok = false;
+            }
+        }
+    }
     ok
-}
-
-fn save_file(contents: &str) -> bool {
-    let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(contents));
-    let options = BlobPropertyBag::new();
-    options.set_type("application/json;charset=utf-8");
-    let result = (|| {
-        let doc = web_sys::window()?.document()?;
-        let anchor = doc
-            .create_element("a")
-            .ok()?
-            .dyn_into::<HtmlAnchorElement>()
-            .ok()?;
-        let blob = Blob::new_with_str_sequence_and_options(&parts, &options).ok()?;
-        let url = Url::create_object_url_with_blob(&blob).ok()?;
-        anchor.set_href(&url);
-        anchor.set_download(FILE_NAME);
-        let res = doc.body()?.append_child(&anchor);
-        if res.is_ok() {
-            anchor.click();
-            anchor.remove();
-        }
-        // Keep the object URL alive until the native webview has scheduled its download.
-        let saved_url = url.clone();
-        let release = wasm_bindgen::closure::Closure::once_into_js(move || {
-            let _ = Url::revoke_object_url(&saved_url);
-        });
-        if web_sys::window()?
-            .set_timeout_with_callback_and_timeout_and_arguments_0(release.unchecked_ref(), 8_000)
-            .is_err()
-        {
-            let _ = Url::revoke_object_url(&url);
-        }
-        res.ok()
-    })();
-    result.is_some()
 }
 
 #[component]
@@ -574,7 +582,7 @@ pub(super) fn TransferDialog(transfer: Transfer) -> impl IntoView {
                                     <span class="transfer-action-icon"><Icon name="download"/></span>
                                     <div><h3>{move||a.s(W::TransferExport)}</h3>
                                     <p>{move||a.s(W::TransferExportHelp)}</p></div>
-                                    <button type="button" class="secondary" disabled=move||a.busy.get()||transfer.work.get()
+                                    <button type="button" class="secondary" id="workspace-transfer-save" disabled=move||a.busy.get()||transfer.work.get()
                                         on:click=move|_|transfer.download()>{move||a.s(W::TransferSaveFile)}</button>
                                 </div>
                                 <div class="transfer-action">
@@ -603,7 +611,7 @@ pub(super) fn TransferDialog(transfer: Transfer) -> impl IntoView {
                         <p class="transfer-status" role="status">{move||a.s(W::TransferWorking)}</p>
                     </Show>
                     {move||transfer.receipt.get().map(|text|view!{
-                        <p class="transfer-status" role="status"><Icon name="check"/>{move||a.s(text)}</p>
+                        <p class="transfer-status" role="status">{(text!=W::ExportCancelled).then(||view!{<Icon name="check"/>})}{move||a.s(text)}</p>
                     })}
                     {move||transfer.error.get().map(|(text,detail)| view!{
                         <div class="transfer-error" role="alert"><strong>{move||a.s(text)}</strong>

@@ -1,6 +1,6 @@
 {
   "identifier": "mac-local-view",
-  "description": "The macOS map may only request a separate Codex or Claude desktop draft review.",
+  "description": "The macOS map may request Save As for exported files and open a separate Codex or Claude desktop draft review.",
   "platforms": [
     "macOS"
   ],
@@ -14,6 +14,7 @@
     "mac-map"
   ],
   "permissions": [
+    "allow-save-export-file",
     "allow-codex-open-review",
     "allow-claude-open-review"
   ]

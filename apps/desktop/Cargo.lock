@@ -1240,9 +1240,10 @@ dependencies = [
 
 [[package]]
 name = "goosedesk"
-version = "0.6.13"
+version = "0.6.14"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "ed25519-dalek",
  "goosedesk-core",
  "goosedesk-server",

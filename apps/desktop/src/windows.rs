@@ -38,7 +38,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // Explicit capabilities; no shell or opener plugin. The map may only open
         // our separate bundled Codex review window; its URL cannot start jobs.
         .manage(crate::codex_native::Native::default())
+        .manage(crate::export_save::ExportSave::for_run(false))
         .invoke_handler(tauri::generate_handler![
+            crate::export_save::save_export_file,
             crate::codex_native::codex_popup_caption,
             crate::codex_native::codex_open_review,
             crate::codex_native::claude_open_review,
@@ -82,6 +84,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .closable(true)
                     .shadow(true)
                     .initialization_script(initialization)
+                    .initialization_script(crate::export_save::MARKER)
                     .window_classname("GooseDeskNativeWindow")
                     .inner_size(1360.0, 900.0)
                     .min_inner_size(720.0, 500.0)

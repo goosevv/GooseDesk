@@ -1,7 +1,9 @@
 //! Canvas geometry and gestures. Card body movement never changes logical parent links.
 pub(crate) mod connections;
+mod offsets;
 mod placement;
 mod reparent;
+mod selection;
 
 use crate::{
     App, Icon, W,
@@ -9,12 +11,14 @@ use crate::{
     focus_after_render,
     model::{self, NodeComment, Tree},
     node_menu::{NodeMenu, NodeMenuState},
-    put_setting, setting, status, trap_tab,
+    put_setting, status, trap_tab,
 };
 use leptos::prelude::*;
+pub(crate) use offsets::{Layout, batch_key, offset_key};
 use placement::{Card, Placement};
+use selection::{Marquee, SelectionBox};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Element, HtmlElement, KeyboardEvent, MouseEvent, PointerEvent, WheelEvent};
@@ -78,13 +82,12 @@ impl NodeAction {
 }
 #[derive(Clone)]
 struct Drag {
-    id: String,
+    moving: Arc<BTreeMap<String, Point>>,
+    revision: u64,
     pointer: i32,
     down: Point,
     latest: Point,
     scroll: Point,
-    origin: Point,
-    base: Point,
     placement: Option<Arc<Placement>>,
     scale: f64,
     changed: bool,
@@ -109,6 +112,9 @@ struct CanvasInput {
     a: App,
     drag: RwSignal<Option<Drag>>,
     pan: RwSignal<Option<Pan>>,
+    marquee: RwSignal<Option<Marquee>>,
+    group: RwSignal<Arc<HashSet<String>>>,
+    layout_undo: RwSignal<Option<Arc<Layout>>>,
     link: reparent::ParentLink,
     suppress_click: RwSignal<bool>,
     offsets: RwSignal<HashMap<String, Point>>,
@@ -144,16 +150,6 @@ fn focus_id(id: String) {
         }
     });
 }
-pub(crate) fn offset_key(tree: &str, node: &str) -> String {
-    format!("goosedesk.canvas.{}:{tree}:{node}", tree.len())
-}
-pub(crate) fn read_offset(tree: &str, node: &str) -> Option<Point> {
-    let raw = setting(&offset_key(tree, node))?;
-    let (x, y) = raw.split_once(',')?;
-    let point: Point = (x.parse().ok()?, y.parse().ok()?);
-    (point.0.unsigned_abs() <= MAX_OFFSET as u32 && point.1.unsigned_abs() <= MAX_OFFSET as u32)
-        .then_some(point)
-}
 fn placed(base: Point, offset: Point) -> Point {
     (base.0 + offset.0, base.1 + offset.1)
 }
@@ -161,8 +157,8 @@ fn movement(drag: &Drag, pointer: Point, scroll: Point) -> Point {
     let dx = pointer.0 - drag.down.0 + scroll.0 - drag.scroll.0;
     let dy = pointer.1 - drag.down.1 + scroll.1 - drag.scroll.1;
     (
-        (drag.origin.0 + (dx as f64 / drag.scale).round() as i32).clamp(-MAX_OFFSET, MAX_OFFSET),
-        (drag.origin.1 + (dy as f64 / drag.scale).round() as i32).clamp(-MAX_OFFSET, MAX_OFFSET),
+        (dx as f64 / drag.scale).round() as i32,
+        (dy as f64 / drag.scale).round() as i32,
     )
 }
 fn edge_speed(now: i32, start: i32, end: i32) -> i32 {
@@ -189,7 +185,20 @@ fn anchored_scroll(
 }
 impl CanvasInput {
     fn editable(self) -> bool {
-        !self.a.busy.get_untracked() && self.a.preview.get_untracked().is_none()
+        !self.a.busy.get_untracked()
+            && self.a.preview.with_untracked(Option::is_none)
+            && self.a.dialog.with_untracked(Option::is_none)
+            && !self.a.list.get_untracked()
+    }
+    fn live_revision(self) -> Option<u64> {
+        self.a.ws.with_untracked(|w| w.as_ref().map(|w| w.revision))
+    }
+    fn drag_valid(self, drag: &Drag) -> bool {
+        self.editable()
+            && self.live_revision() == Some(drag.revision)
+            && self
+                .keyed_tree
+                .with_value(|key| self.a.tree.with_untracked(|id| id == key))
     }
     fn offset(self, id: &str) -> Point {
         self.offsets
@@ -198,18 +207,24 @@ impl CanvasInput {
     fn point(self, id: &str, base: Point) -> Point {
         placed(base, self.offset(id))
     }
-    fn start(self, e: PointerEvent, id: &str, base: Point, width: i32) {
+    fn start(self, e: PointerEvent, id: &str, width: i32) {
         if e.button() != 0 || !e.is_primary() {
             return;
         }
         self.suppress_click.set(false);
         if !self.editable()
+            || e.ctrl_key()
+            || e.meta_key()
             || self.drag.get_untracked().is_some()
             || self.pan.get_untracked().is_some()
+            || self.marquee.get_untracked().is_some()
             || self.link.active()
         {
             return;
         }
+        let Some(revision) = self.live_revision() else {
+            return;
+        };
         let Some(el) = e
             .current_target()
             .and_then(|t| t.dyn_into::<Element>().ok())
@@ -219,21 +234,37 @@ impl CanvasInput {
         if el.set_pointer_capture(e.pointer_id()).is_err() {
             return;
         }
+        if let Some(button) = el.dyn_ref::<HtmlElement>() {
+            let _ = button.focus();
+        }
+        let group = self.group.get_untracked();
+        let moving_one;
+        let ids = if group.contains(id) {
+            group.as_ref()
+        } else {
+            moving_one = HashSet::from([id.to_owned()]);
+            &moving_one
+        };
+        let moving = self.moving_offsets(ids);
         let point = (e.client_x(), e.client_y());
         self.drag.set(Some(Drag {
-            id: id.into(),
+            moving: Arc::new(moving),
+            revision,
             pointer: e.pointer_id(),
             down: point,
             latest: point,
             scroll: self.scroll(),
-            origin: self
-                .offsets
-                .with_untracked(|m| m.get(id).copied().unwrap_or_default()),
-            base,
             placement: None,
             scale: zoom_scale(width, self.a),
             changed: false,
         }));
+    }
+    fn moving_offsets(self, ids: &HashSet<String>) -> BTreeMap<String, Point> {
+        self.offsets.with_untracked(|all| {
+            ids.iter()
+                .map(|id| (id.clone(), all.get(id).copied().unwrap_or_default()))
+                .collect()
+        })
     }
     fn update(self, e: PointerEvent) {
         let Some(mut drag) = self
@@ -243,7 +274,7 @@ impl CanvasInput {
         else {
             return;
         };
-        if !self.editable() {
+        if !self.drag_valid(&drag) {
             self.complete(e, false);
             return;
         }
@@ -253,7 +284,13 @@ impl CanvasInput {
         }
         let first = !drag.changed;
         if first {
-            drag.placement = self.measure_cards(&drag).map(Arc::new);
+            drag.placement = self.measure_placement(&drag.moving).map(Arc::new);
+            if !self
+                .group
+                .with_untracked(|group| drag.moving.keys().all(|id| group.contains(id)))
+            {
+                self.group.set(Arc::default());
+            }
         }
         if first && self.a.zoom.get_untracked() == 0 {
             // A drag can widen the map. Lock the current fit scale so that the dragged box
@@ -276,52 +313,140 @@ impl CanvasInput {
             .get_untracked()
             .map_or((0, 0), |g| (g.scroll_left(), g.scroll_top()))
     }
-    fn measure_cards(self, drag: &Drag) -> Option<Placement> {
+    fn world_point(self, client: Point) -> Option<Point> {
+        let graph = self.world.get_untracked()?;
+        let world = graph.get_bounding_client_rect();
+        let scale = world.width() / f64::from(graph.offset_width());
+        (scale.is_finite() && scale > 0.0).then(|| {
+            (
+                ((f64::from(client.0) - world.left()) / scale).round() as i32,
+                ((f64::from(client.1) - world.top()) / scale).round() as i32,
+            )
+        })
+    }
+    fn measure_cards(self) -> Option<Vec<(String, Card)>> {
         let graph = self.world.get_untracked()?;
         let world = graph.get_bounding_client_rect();
         let scale = world.width() / f64::from(graph.offset_width());
         if !scale.is_finite() || scale <= 0.0 {
             return None;
         }
-        let nodes = graph.query_selector_all(".node").ok()?;
-        let active = format!("canvas-node-{}", drag.id);
-        let mut moving = None;
+        let nodes = graph.query_selector_all(".node[data-canvas-id]").ok()?;
+        (0..nodes.length())
+            .map(|i| {
+                let element = nodes.item(i)?.dyn_into::<Element>().ok()?;
+                let r = element.get_bounding_client_rect();
+                let card = Card {
+                    anchor: (
+                        ((r.left() - world.left()) / scale).round() as i32,
+                        (((r.top() + r.bottom()) * 0.5 - world.top()) / scale).round() as i32,
+                    ),
+                    width: (r.width() / scale).ceil() as i32,
+                    half_height: (r.height() / (2.0 * scale)).ceil() as i32,
+                };
+                Some((element.get_attribute("data-canvas-id")?, card))
+            })
+            .collect()
+    }
+
+    fn measure_placement(self, moving: &BTreeMap<String, Point>) -> Option<Placement> {
+        let mut cards = Vec::new();
         let mut obstacles = Vec::new();
-        for i in 0..nodes.length() {
-            let element = nodes.item(i)?.dyn_into::<Element>().ok()?;
-            let r = element.get_bounding_client_rect();
-            let card = Card {
-                anchor: (
-                    ((r.left() - world.left()) / scale).round() as i32,
-                    (((r.top() + r.bottom()) * 0.5 - world.top()) / scale).round() as i32,
-                ),
-                width: (r.width() / scale).ceil() as i32,
-                half_height: (r.height() / (2.0 * scale)).ceil() as i32,
-            };
-            if element.id() == active {
-                moving = Some(card);
+        for (id, card) in self.measure_cards()? {
+            if let Some(&p) = moving.get(&id) {
+                cards.push((card, p));
             } else {
                 obstacles.push(card);
             }
         }
-        Some(Placement::new(drag.base, MAX_OFFSET, moving?, obstacles))
+        if cards.len() != moving.len() || moving.is_empty() {
+            return None;
+        }
+        Some(Placement::group(MAX_OFFSET, &cards, &obstacles))
     }
 
-    fn move_card(self, drag: &Drag) {
-        let target = placed(drag.base, movement(drag, drag.latest, self.scroll()));
-        let offset = drag
+    fn move_card(self, drag: &Drag) -> Point {
+        let delta = drag
             .placement
             .as_ref()
-            .and_then(|p| p.nearest(target))
-            .map_or(drag.origin, |(x, y)| (x - drag.base.0, y - drag.base.1));
-        if self
-            .offsets
-            .with_untracked(|all| all.get(&drag.id).copied().unwrap_or_default())
-            != offset
-        {
+            .and_then(|p| p.nearest(movement(drag, drag.latest, self.scroll())))
+            .unwrap_or_default();
+        self.position_group(&drag.moving, delta);
+        delta
+    }
+
+    fn position_group(self, moving: &BTreeMap<String, Point>, delta: Point) {
+        if !self.offsets.with_untracked(|all| {
+            moving.iter().all(|(id, &origin)| {
+                all.get(id).copied().unwrap_or_default() == placed(origin, delta)
+            })
+        }) {
             self.offsets.update(|all| {
-                all.insert(drag.id.clone(), offset);
+                all.extend(
+                    moving
+                        .iter()
+                        .map(|(id, &origin)| (id.clone(), placed(origin, delta))),
+                );
             });
+        }
+    }
+    fn persist_group(self, moving: &BTreeMap<String, Point>, delta: Point) {
+        if delta == (0, 0) {
+            return;
+        }
+        if let Some(layout) = self
+            .keyed_tree
+            .with_value(|tree| Layout::move_cards(tree, moving, delta))
+        {
+            self.remember_undo(layout);
+        } else {
+            self.position_group(moving, (0, 0));
+            self.a.error.set(
+                selection::copy(self.a.lang.get_untracked())
+                    .save_error
+                    .to_owned(),
+            );
+        }
+    }
+    fn node_ids(self) -> HashSet<String> {
+        let (p, t) = self.a.ids();
+        self.a.ws.with_untracked(|ws| {
+            ws.as_ref()
+                .and_then(|w| w.tree(&p, &t))
+                .map(|tree| tree.nodes.iter().map(|n| n.id.clone()).collect())
+                .unwrap_or_default()
+        })
+    }
+
+    fn remember_undo(self, layout: Layout) {
+        let ids = self.node_ids();
+        self.layout_undo.set(
+            layout
+                .can_undo(|id| ids.contains(id))
+                .then(|| Arc::new(layout)),
+        );
+    }
+
+    fn undo_group(self) {
+        if self.has_gesture() || self.link.active() || !self.editable() {
+            return;
+        }
+        let Some(expected) = self.layout_undo.get_untracked() else {
+            return;
+        };
+        let ids = self.node_ids();
+        if let Some((layout, restored)) = self
+            .keyed_tree
+            .with_value(|tree| Layout::undo(tree, &expected, |id| ids.contains(id)))
+        {
+            self.position_group(&restored, (0, 0));
+            self.remember_undo(layout);
+        } else {
+            self.a.error.set(
+                selection::copy(self.a.lang.get_untracked())
+                    .undo_error
+                    .to_owned(),
+            );
         }
     }
     fn edge_frame(self) {
@@ -332,7 +457,7 @@ impl CanvasInput {
             let Some(grid) = self.grid.get_untracked() else {
                 return;
             };
-            if !drag.changed || !self.editable() || !grid.is_connected() {
+            if !drag.changed || !self.drag_valid(&drag) || !grid.is_connected() {
                 return;
             }
             let rect = grid.get_bounding_client_rect();
@@ -352,7 +477,7 @@ impl CanvasInput {
             || !e.is_primary()
             || e.pointer_type() != "mouse"
             || self.link.active()
-            || self.drag.get_untracked().is_some()
+            || self.has_gesture()
         {
             return;
         }
@@ -374,6 +499,27 @@ impl CanvasInput {
             return;
         }
         e.prevent_default();
+        let _ = grid.focus();
+        let down = (e.client_x(), e.client_y());
+        if e.ctrl_key() || e.meta_key() {
+            if self.editable()
+                && let (Some(anchor), Some(cards), Some(revision)) = (
+                    self.world_point(down),
+                    self.measure_cards(),
+                    self.live_revision(),
+                )
+            {
+                self.marquee.set(Some(Marquee::new(
+                    e.pointer_id(),
+                    revision,
+                    down,
+                    anchor,
+                    cards,
+                )));
+            }
+            return;
+        }
+        self.group.set(Arc::default());
         self.pan.set(Some(Pan {
             pointer: e.pointer_id(),
             down: (e.client_x(), e.client_y()),
@@ -381,6 +527,13 @@ impl CanvasInput {
         }));
     }
     fn move_pan(self, e: PointerEvent) {
+        if self
+            .marquee
+            .with_untracked(|m| m.as_ref().is_some_and(|m| m.pointer == e.pointer_id()))
+        {
+            self.extend_marquee(&e);
+            return;
+        }
         let Some(pan) = self
             .pan
             .get_untracked()
@@ -394,13 +547,181 @@ impl CanvasInput {
         grid.set_scroll_left(pan.scroll.0 + pan.down.0 - e.client_x());
         grid.set_scroll_top(pan.scroll.1 + pan.down.1 - e.client_y());
     }
-    fn finish_pan(self, e: PointerEvent) {
+    fn finish_pan(self, e: PointerEvent, commit: bool) {
+        if self
+            .marquee
+            .with_untracked(|m| m.as_ref().is_some_and(|m| m.pointer == e.pointer_id()))
+        {
+            if commit {
+                self.extend_marquee(&e);
+                if let Some(mark) = self.marquee.get_untracked() {
+                    self.group.set(mark.hits.clone());
+                }
+            }
+            self.marquee.set(None);
+        }
         if self
             .pan
             .with_untracked(|p| p.is_some_and(|p| p.pointer == e.pointer_id()))
         {
             self.pan.set(None);
         }
+    }
+    fn extend_marquee(self, e: &PointerEvent) {
+        let Some(mut mark) = self.marquee.get_untracked() else {
+            return;
+        };
+        if !self.editable() || self.live_revision() != Some(mark.revision) {
+            self.marquee.set(None);
+            return;
+        }
+        let p = (e.client_x(), e.client_y());
+        if let Some(world) = self.world_point(p) {
+            mark.extend(p, world);
+            self.marquee.set(Some(mark));
+        }
+    }
+    fn picked(self, id: &str) -> bool {
+        self.marquee.with(|mark| {
+            mark.as_ref().filter(|m| m.rect.is_some()).map_or_else(
+                || self.group.with(|group| group.contains(id)),
+                |m| m.hits.contains(id),
+            )
+        })
+    }
+    fn marks_count(self) -> usize {
+        self.marquee.with(|mark| {
+            mark.as_ref()
+                .filter(|m| m.rect.is_some())
+                .map_or_else(|| self.group.with(|group| group.len()), |m| m.hits.len())
+        })
+    }
+    fn has_gesture(self) -> bool {
+        self.pan.with_untracked(Option::is_some)
+            || self.marquee.with_untracked(Option::is_some)
+            || self.drag.with_untracked(Option::is_some)
+    }
+    fn cancel(self) -> bool {
+        let active = self.has_gesture();
+        // Clear state before releasing capture, whose synchronous event can try
+        // to finish a cancelled gesture.
+        if let Some(drag) = self.drag.get_untracked() {
+            self.drag.set(None);
+            if drag.changed {
+                self.suppress_click.set(true);
+                self.position_group(&drag.moving, (0, 0));
+            }
+            if let Some(el) = self
+                .world
+                .get_untracked()
+                .and_then(|g| g.query_selector(".node:focus").ok().flatten())
+            {
+                let _ = el.release_pointer_capture(drag.pointer);
+            }
+        }
+        let pointer = self
+            .marquee
+            .get_untracked()
+            .map(|m| m.pointer)
+            .or_else(|| self.pan.get_untracked().map(|pan| pan.pointer));
+        self.marquee.set(None);
+        self.pan.set(None);
+        if let Some(pointer) = pointer
+            && let Some(grid) = self.grid.get_untracked()
+        {
+            let _ = grid.release_pointer_capture(pointer);
+        }
+        active
+    }
+    fn keyboard(self, e: &KeyboardEvent) -> bool {
+        if self.link.active()
+            || e.default_prevented()
+            || e.target()
+                .and_then(|v| v.dyn_into::<Element>().ok())
+                .is_some_and(|el| {
+                    el.closest("[role=menu],[role=dialog]")
+                        .ok()
+                        .flatten()
+                        .is_some()
+                })
+        {
+            return false;
+        }
+        let key = e.key();
+        if key == "Escape" {
+            if self.cancel() {
+                return true;
+            }
+            if !self.group.with_untracked(|group| group.is_empty()) {
+                self.group.set(Arc::default());
+                return true;
+            }
+            return false;
+        }
+        if self.has_gesture() || !self.editable() {
+            return false;
+        }
+        let node = e
+            .target()
+            .and_then(|v| v.dyn_into::<Element>().ok())
+            .and_then(|v| v.get_attribute("data-canvas-id"));
+        let on_grid = e
+            .target()
+            .and_then(|v| v.dyn_into::<Element>().ok())
+            .is_some_and(|v| v.id() == SURFACE_ID);
+        if !on_grid && node.is_none() {
+            return false;
+        }
+        if (e.ctrl_key() || e.meta_key())
+            && !e.alt_key()
+            && !e.shift_key()
+            && key.eq_ignore_ascii_case("z")
+            && self.layout_undo.with_untracked(Option::is_some)
+        {
+            self.undo_group();
+            return true;
+        }
+        if !e.ctrl_key()
+            && !e.meta_key()
+            && !e.alt_key()
+            && e.shift_key()
+            && key == " "
+            && let Some(id) = node
+        {
+            if !e.repeat() {
+                self.group.update(|group| {
+                    let group = Arc::make_mut(group);
+                    if !group.remove(&id) {
+                        group.insert(id);
+                    }
+                });
+            }
+            return true;
+        }
+        if e.ctrl_key() || e.meta_key() || e.alt_key() {
+            return false;
+        }
+        let step = if e.shift_key() { 48 } else { 12 };
+        let wanted = match key.as_str() {
+            "ArrowLeft" => (-step, 0),
+            "ArrowRight" => (step, 0),
+            "ArrowUp" => (0, -step),
+            "ArrowDown" => (0, step),
+            _ => return false,
+        };
+        let group = self.group.get_untracked();
+        if group.is_empty() {
+            return false;
+        }
+        let moving = self.moving_offsets(&group);
+        if let Some(delta) = self
+            .measure_placement(&moving)
+            .and_then(|p| p.nearest(wanted))
+        {
+            self.position_group(&moving, delta);
+            self.persist_group(&moving, delta);
+        }
+        true
     }
     fn remember_camera(self, width: i32) {
         if !self.ready.get_untracked() {
@@ -436,6 +757,9 @@ impl CanvasInput {
         self.ready.set(true);
     }
     fn fit(self, bounds: Bounds) {
+        if self.has_gesture() || self.link.active() {
+            return;
+        }
         let Some(grid) = self.grid.get_untracked() else {
             return;
         };
@@ -474,23 +798,13 @@ impl CanvasInput {
             return;
         }
         self.suppress_click.set(true);
-        if commit && self.editable() {
+        if commit && self.drag_valid(&drag) {
             // Some pointers report their final coordinates only on pointerup.
             drag.latest = (e.client_x(), e.client_y());
-            self.move_card(&drag);
-            let value = self
-                .offsets
-                .with_untracked(|all| all.get(&drag.id).copied().unwrap_or_default());
-            self.keyed_tree.with_value(|tree| {
-                put_setting(
-                    &offset_key(tree, &drag.id),
-                    &format!("{},{}", value.0, value.1),
-                )
-            });
+            let delta = self.move_card(&drag);
+            self.persist_group(&drag.moving, delta);
         } else {
-            self.offsets.update(|all| {
-                all.insert(drag.id, drag.origin);
-            });
+            self.position_group(&drag.moving, (0, 0));
         }
     }
     fn wheel(self, e: WheelEvent, width: i32) {
@@ -498,10 +812,7 @@ impl CanvasInput {
             return;
         }
         e.prevent_default();
-        if self.drag.get_untracked().is_some()
-            || self.pan.get_untracked().is_some()
-            || self.link.active()
-        {
+        if self.has_gesture() || self.link.active() {
             return;
         }
         let current = zoom_scale(width, self.a);
@@ -519,7 +830,7 @@ impl CanvasInput {
         }
     }
     fn zoom_at(self, next: i32, (x, y): (f64, f64)) {
-        if self.a.zoom.get_untracked() == next {
+        if self.has_gesture() || self.link.active() || self.a.zoom.get_untracked() == next {
             return;
         }
         let (Some(graph), Some(grid)) = (self.world.get_untracked(), self.grid.get_untracked())
@@ -613,6 +924,7 @@ pub(crate) fn duplicate_position(
     let mut visible = tree.clone();
     model::hide_folded(&mut visible, folded);
     let positions = base_layout(&visible);
+    let layout = Layout::load(&tree.id);
     let fresh = positions.iter().find(|p| p.node.id == duplicate)?;
     let base = (fresh.x, fresh.y);
     let moving = Card {
@@ -624,7 +936,7 @@ pub(crate) fn duplicate_position(
     let source_at = |p: &model::Place| {
         placed(
             (p.x, p.y),
-            read_offset(&tree.id, &p.node.id).unwrap_or_default(),
+            layout.offset(&tree.id, &p.node.id).unwrap_or_default(),
         )
     };
     let obstacles = positions
@@ -637,7 +949,10 @@ pub(crate) fn duplicate_position(
             half_height: 52,
         })
         .collect::<Vec<_>>();
-    let preferred = if read_offset(&tree.id, source).is_some_and(|offset| offset != (0, 0)) {
+    let preferred = if layout
+        .offset(&tree.id, source)
+        .is_some_and(|offset| offset != (0, 0))
+    {
         positions
             .iter()
             .find(|p| p.node.id == source)
@@ -661,9 +976,14 @@ pub(crate) fn duplicate_position(
 pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoView {
     let positions = base_layout(&tree);
     let edges = connections::collect(&positions, &tree.links);
+    let layout = Layout::load(&tree.id);
     let offsets = positions
         .iter()
-        .filter_map(|p| read_offset(&tree.id, &p.node.id).map(|v| (p.node.id.clone(), v)))
+        .filter_map(|p| {
+            layout
+                .offset(&tree.id, &p.node.id)
+                .map(|v| (p.node.id.clone(), v))
+        })
         .collect();
     let grid = NodeRef::new();
     let world = NodeRef::new();
@@ -674,6 +994,9 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         pan: RwSignal::new(None),
         suppress_click: RwSignal::new(false),
         offsets: RwSignal::new(offsets),
+        marquee: RwSignal::new(None),
+        group: RwSignal::new(Arc::default()),
+        layout_undo: RwSignal::new(None),
         link,
         grid,
         world,
@@ -681,9 +1004,15 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         keyed_tree: StoredValue::new(tree.id),
         ready: RwSignal::new(false),
     };
+    input.remember_undo(layout);
     let menu = NodeMenuState::new(a);
     let blank_menu = BlankMenu::new(a);
     let positions = StoredValue::new(positions);
+    Effect::watch(
+        move || a.node.get(),
+        move |_, _, _| input.group.set(Arc::default()),
+        false,
+    );
     let area = Memo::new(move |_| {
         positions.with_value(|list| {
             list.iter().fold(
@@ -721,18 +1050,23 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         });
     });
     view! {
-        <section class="map-area canvas-map" class:canvas-editable=move||!a.busy.get()&&a.preview.get().is_none()>
-            <div class="map-grid" id=SURFACE_ID node_ref=input.grid tabindex="0" aria-label=move||a.s(W::Map)
+        <section class="map-area canvas-map" class:canvas-editable=move||!a.busy.get()&&a.preview.get().is_none()
+            on:keydown:capture=move|e:KeyboardEvent|{
+                if input.keyboard(&e) {e.prevent_default(); e.stop_propagation();}
+            }>
+            <div class="map-grid" id=SURFACE_ID node_ref=input.grid tabindex="0" aria-label=move||a.s(W::Map) aria-description=move||selection::copy(a.lang.get()).hint
                 aria-haspopup=move||blank_menu.enabled().then_some("menu")
                 aria-expanded=move||blank_menu.enabled().then(||blank_menu.open_now().to_string())
-                on:contextmenu=move|e|blank_menu.pointer(e) on:keydown=move|e|blank_menu.keyboard(e)
+                on:contextmenu=move|e:MouseEvent|if input.marquee.with_untracked(Option::is_some){e.prevent_default()}else{blank_menu.pointer(e)}
+                on:keydown=move|e|blank_menu.keyboard(e)
                 class:canvas-ready=move||input.ready.get() class:canvas-panning=move||input.pan.with(|p|p.is_some())
+                class:canvas-marquee-active=move||input.marquee.with(Option::is_some)
                 on:wheel:capture=move|e|input.wheel(e,actual_width())
                 on:pointerdown:capture=move|e|input.start_pan(e)
                 on:pointermove:capture=move|e|input.move_pan(e)
-                on:pointerup:capture=move|e|input.finish_pan(e)
-                on:pointercancel:capture=move|e|input.finish_pan(e)
-                on:lostpointercapture:capture=move|e|input.finish_pan(e)
+                on:pointerup:capture=move|e|input.finish_pan(e,true)
+                on:pointercancel:capture=move|e|input.finish_pan(e,false)
+                on:lostpointercapture:capture=move|e|input.finish_pan(e,false)
                 on:scroll=move|_|input.remember_camera(actual_width())>
                 <div class="graph-space" style=move||{let b=area.get();let scale=zoom_scale(actual_width(),a);format!("width:{}px;height:{}px", f64::from(2*GUTTER+b.right)*scale, f64::from(2*GUTTER+b.bottom)*scale)}>
                     <div class="graph" node_ref=input.world style=move||{let b=area.get();let s=zoom_scale(actual_width(),a);let pad=scale_origin(s);format!("width:{}px;height:{}px;left:{pad}px;top:{pad}px;transform:scale({s})",b.right,b.bottom)}>
@@ -740,6 +1074,9 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                             width=move||area.get().right height=move||area.get().bottom aria-hidden="true">
                             {connections::render(a,input,edges)}
                             {link.preview()}
+                            {move || input.marquee.with(|m|m.as_ref().and_then(|m|m.rect)).map(|SelectionBox {x,y,w,h}| view!{
+                                <rect class="canvas-marquee-box" x=x y=y width=w height=h/>
+                            })}
                         </svg>
                         {positions.with_value(|points|points.clone()).into_iter().map(|p|{
                             let node=p.node;
@@ -759,12 +1096,14 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                     class:parent-link-blocked=move||node_id.with_value(|id|link.highlights(id,false))
                                     aria-haspopup=move||menu.enabled().then_some("menu")
                                     aria-expanded=move||menu.enabled().then(||node_id.with_value(|id|menu.is_open(id)).to_string())
-                                    class:selected=move|| a.node.with(|n|node_id.with_value(|id|id==n))
+                                    class:selected=move|| input.marks_count()==0 && a.node.with(|n|node_id.with_value(|id|id==n))
+                                    class:group-selected=move||node_id.with_value(|id|input.picked(id))
+                                    aria-pressed=move||node_id.with_value(|id|input.picked(id)).to_string()
                                     class:affected=move|| a.preview.with(|p| p.as_ref().is_some_and(|c|node_id.with_value(|id|c.affected_node_ids.contains(id))))
-                                    class:canvas-dragging=move|| input.drag.with(|d|d.as_ref().is_some_and(|d|d.changed&&node_id.with_value(|id|*id==d.id)))
+                                    class:canvas-dragging=move|| input.drag.with(|d|d.as_ref().is_some_and(|d|d.changed&&node_id.with_value(|id|d.moving.contains_key(id))))
                                     style=move|| {let(x,y)=node_id.with_value(|id|input.point(id,base));format!("left:{x}px;top:{y}px;width:{}px",p.width)}
                                     title=tip.clone()
-                                    on:pointerdown:capture=move|e| node_id.with_value(|id|input.start(e,id,base,actual_width()))
+                                    on:pointerdown:capture=move|e| node_id.with_value(|id|input.start(e,id,actual_width()))
                                     on:pointermove:capture=move|e| input.update(e)
                                     on:pointerup:capture=move|e| input.complete(e,true)
                                     on:pointercancel:capture=move|e| input.complete(e,false)
@@ -772,7 +1111,10 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                     on:click=move|e:MouseEvent| {
                                         if e.detail()>0 && input.suppress_click.get_untracked() {
                                             input.suppress_click.set(false);
-                                        } else {a.choose_node(node_id.get_value());}
+                                        } else if !e.ctrl_key() && !e.meta_key() {
+                                            input.group.set(Arc::default());
+                                            a.choose_node(node_id.get_value());
+                                        }
                                     }
                                     on:contextmenu:capture=move|e|menu.pointer(node_id.get_value(),e)
                                     on:keydown:capture=move|e|menu.keyboard(node_id.get_value(),e)>
@@ -811,7 +1153,23 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                     </div>
                 </div>
             </div>
+            <div class="canvas-selection-live" aria-live="polite" aria-atomic="true">
+                {move||{
+                    let count=input.group.with(|g|g.len());
+                    if count==0 {String::new()} else {
+                        format!("{}: {count}",selection::copy(a.lang.get()).selected)
+                    }
+                }}
+            </div>
             <div class="zoom" aria-label=move||a.s(W::Map)>
+                <button id="canvas-undo-group" class="icon-button" hidden=move||input.layout_undo.with(Option::is_none)
+                    title=move||selection::copy(a.lang.get()).undo
+                    aria-label=move||selection::copy(a.lang.get()).undo
+                    disabled=move||a.busy.get()||a.preview.get().is_some()
+                    on:click=move|_|{
+                        input.undo_group();
+                        if let Some(grid)=input.grid.get_untracked() { let _=grid.focus(); }
+                    }><Icon name="undo-2"/></button>
                 <button class="icon-button" title=move||a.s(W::ZoomOut) aria-label=move||a.s(W::ZoomOut) on:click=move|_|{let n=(zoom_scale(actual_width(),a)*100.0).round() as i32;input.center_zoom((n-10).max(MIN_ZOOM));}><Icon name="minus"/></button>
                 <button class="zoom-number" title="100%" on:click=move|_|input.center_zoom(100)>{move||format!("{}%",(zoom_scale(actual_width(),a)*100.0).round() as i32)}</button>
                 <button class="icon-button" title=move||a.s(W::ZoomIn) aria-label=move||a.s(W::ZoomIn) on:click=move|_|{let n=(zoom_scale(actual_width(),a)*100.0).round() as i32;input.center_zoom((n+10).min(MAX_ZOOM));}><Icon name="plus"/></button>

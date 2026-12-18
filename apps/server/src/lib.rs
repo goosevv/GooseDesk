@@ -221,6 +221,7 @@ struct Scope {
 #[serde(rename_all = "snake_case")]
 enum Format {
     Markdown,
+    TreeMarkdown,
     Prompt,
     Changes,
 }
@@ -231,6 +232,8 @@ struct Export {
     tree_id: String,
     format: Format,
     scope_node_id: Option<String>,
+    include_tree_title: Option<bool>,
+    include_statuses: Option<bool>,
 }
 
 async fn export(State(state): State<App>, Query(args): Query<Export>) -> Result<String, ApiError> {
@@ -240,6 +243,14 @@ async fn export(State(state): State<App>, Query(args): Query<Export>) -> Result<
         Format::Markdown => {
             goosedesk_exchange::markdown_scope(&ws, &args.project_id, &args.tree_id, root)?
         }
+        Format::TreeMarkdown => goosedesk_exchange::markdown_file(
+            &ws,
+            &args.project_id,
+            &args.tree_id,
+            root,
+            args.include_tree_title.unwrap_or(true),
+            args.include_statuses.unwrap_or(true),
+        )?,
         Format::Prompt => {
             goosedesk_exchange::prompt_scope(&ws, &args.project_id, &args.tree_id, root)?
         }

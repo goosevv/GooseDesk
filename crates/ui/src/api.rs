@@ -83,6 +83,25 @@ pub async fn export(
         .await
         .map_err(net)
 }
+pub async fn tree_markdown(
+    project: &str,
+    tree: &str,
+    include_title: bool,
+    include_statuses: bool,
+) -> Result<String, Error> {
+    if include_title && include_statuses {
+        return export(project, tree, "markdown", None).await;
+    }
+    let url = format!(
+        "/api/export?{}&format=tree_markdown&include_tree_title={include_title}&include_statuses={include_statuses}",
+        loc(project, tree)
+    );
+    checked(Request::get(&url).send().await.map_err(net)?)
+        .await?
+        .text()
+        .await
+        .map_err(net)
+}
 pub async fn baseline(project: &str, tree: &str) -> Result<(), Error> {
     checked(
         Request::post(&format!("/api/baseline?{}", loc(project, tree)))

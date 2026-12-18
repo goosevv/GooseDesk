@@ -488,18 +488,49 @@ pub fn markdown_scope(
     tree_id: &str,
     scope_node_id: Option<&str>,
 ) -> Result<String, ModelError> {
+    markdown_document(ws, project_id, tree_id, scope_node_id, true, true)
+}
+
+/// File-only presentation options; AI Markdown and prompts always retain their schema.
+pub fn markdown_file(
+    ws: &Workspace,
+    project_id: &str,
+    tree_id: &str,
+    scope_node_id: Option<&str>,
+    include_title: bool,
+    include_statuses: bool,
+) -> Result<String, ModelError> {
+    markdown_document(
+        ws,
+        project_id,
+        tree_id,
+        scope_node_id,
+        include_title,
+        include_statuses,
+    )
+}
+
+fn markdown_document(
+    ws: &Workspace,
+    project_id: &str,
+    tree_id: &str,
+    scope_node_id: Option<&str>,
+    include_title: bool,
+    include_statuses: bool,
+) -> Result<String, ModelError> {
     let (project, tree) = ws.tree(project_id, tree_id)?;
     let scoped = scope_node_id
         .map(|id| tree.detached_branch(id))
         .transpose()?;
     let tree = scoped.as_ref().unwrap_or(tree);
-    let mut md = format!(
-        "# {} / {}\n\nProject ID: `{}` · Tree ID: `{}` · Revision: `{}`\n\n",
-        escape_md(&project.title),
-        escape_md(&tree.title),
-        project_id,
-        tree_id,
-        ws.revision
+    let mut md = format!("# {}", escape_md(&project.title));
+    if include_title {
+        let _ = write!(md, " / {}", escape_md(&tree.title));
+    }
+    let _ = write!(
+        md,
+        "\n\nProject ID: `{}` · Tree ID: `{}` · Revision: `{}`\n\n",
+        project_id, tree_id, ws.revision
     );
     if let Some(root) = scope_node_id {
         let _ = writeln!(md, "Scope node ID: `{root}`\n");
@@ -516,15 +547,18 @@ pub fn markdown_scope(
         // Beyond a readable indent preserve the precise hierarchy using the explicit parent ID.
         let indent = "  ".repeat(depth.min(24));
         let parent = node.parent_id.as_deref().unwrap_or("null");
-        let _ = writeln!(
+        let _ = write!(
             md,
-            "{indent}- {} `{}` (parent `{}`; {}; {})",
+            "{indent}- {} `{}` (parent `{}`; {}",
             escape_md(&node.title),
             node.id,
             parent,
-            node.kind.as_str(),
-            node.status.as_str()
+            node.kind.as_str()
         );
+        if include_statuses {
+            let _ = write!(md, "; {}", node.status.as_str());
+        }
+        md.push_str(")\n");
         for (label, value) in [("Notes", &node.notes), ("Next step", &node.next_step)] {
             if !value.is_empty() {
                 let _ = writeln!(

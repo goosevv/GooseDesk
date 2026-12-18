@@ -1,8 +1,8 @@
 {
   "identifier": "codex-map",
-  "description": "The built-in loopback map may only request the separate assistant review and native settings panels.",
+  "description": "The built-in loopback map may request Save As for exported files and open separate assistant review and native settings panels.",
   "local": false,
   "remote": { "urls": ["http://127.0.0.1:4319/"] },
   "webviews": ["goosedesk"],
-  "permissions": ["allow-codex-open-review", "allow-claude-open-review", "allow-codex-open-settings", "allow-project-folder-open-settings"]
+  "permissions": ["allow-save-export-file", "allow-codex-open-review", "allow-claude-open-review", "allow-codex-open-settings", "allow-project-folder-open-settings"]
 }

@@ -24,6 +24,19 @@ mod codex_terminal;
     test
 ))]
 mod desktop_handoff;
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-native"),
+    test
+))]
+mod export_format;
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-native")
+))]
+mod export_save;
 #[cfg(all(target_os = "linux", feature = "linux-native"))]
 mod linux;
 #[cfg(target_os = "macos")]

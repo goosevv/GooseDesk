@@ -172,7 +172,7 @@ pub(super) fn Titlebar(a: App) -> impl IntoView {
                 <span class="quiet appbar-name appbar-wordmark">"GooseDesk"</span>
             </div>
             <span class="appbar-status" role="status" aria-live="polite" aria-atomic="true">
-                {move||a.notice.get().map(|key|view!{<Icon name="check"/><span>{a.s(key)}</span>})}
+                {move||a.notice.get().map(|key|view!{{(key!=W::ExportCancelled).then(||view!{<Icon name="check"/>})}<span>{a.s(key)}</span>})}
             </span>
             <crate::codex_desktop::CodexSettingsButton a/>
             <button class="icon-button" title=move||a.s(W::Undo) aria-label=move||a.s(W::Undo)

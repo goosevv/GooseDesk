@@ -6,6 +6,7 @@ fn main() {
     {
         tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[
+                "save_export_file",
                 "codex_open_review",
                 "claude_open_review",
                 "codex_review",
@@ -21,6 +22,7 @@ fn main() {
         tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[
                 "codex_popup_caption",
+                "save_export_file",
                 "codex_open_review",
                 "claude_open_review",
                 "codex_open_settings",

@@ -16,6 +16,7 @@ const exe = process.env.GOOSEDESK_TEST_EXE || path.join(root, 'target', 'debug',
 const services = new Set();
 const bytes = (name, buffer) => ({name, mimeType: 'application/json', buffer});
 const localKey = (tree,node) => `goosedesk.canvas.${tree.length}:${tree}:${node}`;
+const batchKey = tree => "goosedesk.canvas-group."+tree.length+":"+tree;
 const card = (id,title,parent_id,notes,comments=[]) => ({
   id,parent_id,title,kind:'task',status:'doing',notes,next_step:'Next step',comments
 });
@@ -113,7 +114,8 @@ async function run() {
     await page.evaluate(entry=>{
       for (const [key,value] of Object.entries(entry)) localStorage.setItem(key,value);
     }, {
-      [localKey('transfer-t','child')]:'320,-180',
+      [localKey('transfer-t','child')]:'300,-170',
+      [batchKey('transfer-t')]:JSON.stringify({offsets:{child:[320,-180]},previous:{child:[300,-170]}}),
       [localKey('transfer-t','invalid')]:'93,81',
       'goosedesk.candidate.native-path':'C:\\do-not-transfer',
       'goosedesk.candidate.token':'example-secret'
@@ -146,7 +148,9 @@ ${errors.join(' | ')}`);
     await page.evaluate(entry=>{
       for (const [key,value] of Object.entries(entry)) localStorage.setItem(key,value);
     }, {
-      [localKey('old-t','old')]: '-44,88',
+      [localKey('old-t','old')]: '-20,80',
+      [batchKey('old-t')]:JSON.stringify({offsets:{old:[-44,88]}}),
+      [batchKey('transfer-t')]:JSON.stringify({offsets:{child:[91,13]}}),
       [localKey('transfer-t','root')]: '3,4',
       'goosedesk.candidate.native-path':'keep-local-only'
     });
@@ -184,7 +188,7 @@ ${errors.join(' | ')}`);
     await dialog.getByRole('alert').filter({hasText:'The workspace changed'}).waitFor();
     assert.deepEqual(await state(dest),concurrent);
     assert.equal((await backup(dest)).available,false);
-    assert.equal(await page.evaluate(k=>localStorage.getItem(k),localKey('old-t','old')),'-44,88');
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),localKey('old-t','old')),'-20,80');
 
     await dialog.getByRole('button',{name:'Reload workspace',exact:true}).click();
     await dialog.locator('button:not(:disabled)').filter({hasText:'Choose file'}).waitFor();
@@ -201,6 +205,8 @@ ${errors.join(' | ')}`);
     assert.equal(imported[localKey('transfer-t','child')],'320,-180');
     assert.equal(imported[localKey('transfer-t','root')],undefined);
     assert.equal(imported[localKey('old-t','old')],undefined);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),batchKey('transfer-t')),null);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),batchKey('old-t')),null);
     assert.equal(imported['goosedesk.candidate.native-path'],'keep-local-only');
     await close();
 
