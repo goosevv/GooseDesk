@@ -7,7 +7,6 @@
   --warn:#efc38e; --warn-bg:#41362c; --danger:#f2b4a8; --shadow:#0b0b0e66;
   --quiet-hover:#23252a; --kbd:#b7bac2;
 }
-.desk[data-theme=dark] .wordmark img {filter:grayscale(1) brightness(1.82);}
 .desk[data-theme=dark] [data-status=done] {color:#b5cebc;}
 .desk[data-theme=dark] .node[data-status=doing] {color:var(--ink);}
 .search.search-trigger{

@@ -1,6 +1,7 @@
 mod ai_preview;
 mod api;
 mod canvas;
+mod codex_desktop;
 mod daily;
 mod icons;
 mod language_picker;

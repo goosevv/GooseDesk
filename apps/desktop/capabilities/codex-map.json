@@ -1,0 +1,8 @@
+{
+  "identifier": "codex-map",
+  "description": "The built-in loopback map may only request the separate Codex review and settings windows.",
+  "local": false,
+  "remote": { "urls": ["http://127.0.0.1:4319/"] },
+  "webviews": ["goosedesk"],
+  "permissions": ["allow-codex-open-review", "allow-codex-open-settings"]
+}

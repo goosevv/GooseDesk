@@ -286,6 +286,7 @@ pub(crate) fn NodeMenu(state: NodeMenuState) -> impl IntoView {
                         on:click=move|_|state.activate(Command::Comment)><Icon name="plus"/>{move||a.s(W::CanvasComment)}</button>
                     <button type="button" role="menuitem" tabindex="-1" id="canvas-menu-1"
                         on:click=move|_|state.activate(Command::Edit)><Icon name="pencil"/>{move||a.s(W::CanvasNotes)}</button>
+                    <crate::codex_desktop::CodexNodeMenu a=a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(true))/>
                     <button type="button" role="menuitem" tabindex="-1" class="is-danger" id="canvas-menu-2"
                         on:click=move|_|state.activate(Command::Delete)><Icon name="minus"/>{move||a.s(W::CanvasDelete)}</button>
                 </div>

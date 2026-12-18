@@ -1,0 +1,7 @@
+{
+  "identifier": "codex-settings",
+  "description": "Only the bundled Codex settings window can verify a CLI installation and probe account/available models over local stdio.",
+  "local": true,
+  "webviews": ["codex-settings"],
+  "permissions": ["allow-codex-settings", "allow-codex-connect", "allow-codex-pick-cli-settings", "allow-codex-set-default-model-settings"]
+}

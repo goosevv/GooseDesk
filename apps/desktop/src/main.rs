@@ -3,6 +3,16 @@
 #[cfg(target_os = "windows")]
 mod caption;
 #[cfg(any(target_os = "windows", test))]
+mod codex_connect;
+#[cfg(any(target_os = "windows", test))]
+mod codex_job;
+#[cfg(target_os = "windows")]
+mod codex_job_windows;
+#[cfg(target_os = "windows")]
+mod codex_native;
+#[cfg(windows)]
+mod codex_terminal;
+#[cfg(any(target_os = "windows", test))]
 mod nav;
 #[cfg(target_os = "windows")]
 mod update;

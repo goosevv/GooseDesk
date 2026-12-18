@@ -29,7 +29,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let download_uri = app_url.clone();
 
     tauri::Builder::default()
-        // No invoke_handler, shell or opener plugin is registered.
+        // Explicit capabilities; no shell or opener plugin. The map may only open
+        // our separate bundled Codex review window; its URL cannot start jobs.
+        .manage(crate::codex_native::Native::default())
+        .invoke_handler(tauri::generate_handler![
+            crate::codex_native::codex_open_review,
+            crate::codex_native::codex_open_settings,
+            crate::codex_native::codex_settings,
+            crate::codex_native::codex_set_default_model_settings,
+            crate::codex_native::codex_connect,
+            crate::codex_native::codex_pick_cli_settings,
+            crate::codex_native::codex_review,
+            crate::codex_native::codex_pick_folder,
+            crate::codex_native::codex_prepare,
+            crate::codex_native::codex_start,
+            crate::codex_native::codex_cancel,
+        ])
         .setup(move |app| {
             let owner = app.handle().clone();
             let commands = crate::update::routes(owner.clone())
