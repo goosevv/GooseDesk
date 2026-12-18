@@ -1,4 +1,5 @@
 //! SQLite persistence. Mutations and their one-level undo snapshot are atomic.
+pub mod transfer;
 use goosedesk_core::{ModelError, Node, Tree, Workspace};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
@@ -15,6 +16,8 @@ pub enum StorageError {
     Conflict,
     #[error("There is no previous change to undo.")]
     NoUndo,
+    #[error("There is no workspace recovery copy.")]
+    NoTransferRecovery,
     #[error("This checkpoint does not exist.")]
     CheckpointNotFound,
     #[error(
@@ -105,6 +108,7 @@ impl Store {
         {
             tx.execute("ALTER TABLE checkpoints ADD COLUMN sibling_order TEXT", [])?;
         }
+        transfer::ensure_tables(&tx)?;
         let initial = if seed_demo {
             Workspace::demo()
         } else {

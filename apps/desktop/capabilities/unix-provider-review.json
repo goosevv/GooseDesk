@@ -1,0 +1,8 @@
+{
+  "identifier": "unix-provider-review",
+  "description": "Only this bundled local macOS/Linux reviewer may read its selected card, pick a folder, and confirm an unsent desktop draft. No terminal or shell capability.",
+  "platforms": ["macOS", "linux"],
+  "local": true,
+  "webviews": ["unix-provider-review"],
+  "permissions": ["allow-codex-review", "allow-codex-pick-folder", "allow-codex-prepare-desktop", "allow-codex-start-desktop", "allow-codex-cancel"]
+}

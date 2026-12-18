@@ -33,6 +33,8 @@ Both apps have the local map, Markdown and PNG export, and manual AI prompt expo
 - **Make sense of a big idea.** Right-click empty space to start a branch at the top level, then add subtasks as the idea takes shape. Move cards, pan the map and zoom in without changing the hierarchy.
 - **Share just what matters.** Send a PNG of one area, export the full map including collapsed branches, or copy Markdown from a single branch for a focused discussion.
 
+Right-click a card to duplicate it without its children or change its status in the menu.
+
 <details>
 <summary>Map controls and everyday shortcuts</summary>
 
@@ -45,6 +47,10 @@ Both apps have the local map, Markdown and PNG export, and manual AI prompt expo
 | **Find a branch** | Press **Ctrl+K** to search projects, trees and cards. Selecting a result reveals its branch, even when its parents are collapsed. |
 
 </details>
+
+## Move a workspace to another device
+
+Open **Workspace transfer** in the sidebar and export a `.goosedesk` file. Copy it to the other device, choose **Import workspace** and review the project names and counts before confirming. Import replaces the active workspace and keeps a local recovery copy of the previous one. The file contains projects, cards, notes, comments and saved positions. It does not include local folder links, provider settings or restore-point history. The file is not encrypted.
 
 ## Work with AI
 
@@ -60,7 +66,7 @@ You don’t need an AI account to use GooseDesk. The map and workspace data are 
 
 To save project links, right-click a project in the sidebar and select **Project links**. The GitHub URL and the local folder are optional and independent. The link opens in your browser; it does not clone the repository. Windows can save a local folder. Both bindings stay on the device and are not included in exports.
 
-On Windows, right-click a card and choose a destination. Select the local project folder containing `.git`, not the app’s install folder. For a new folder, run `git init` before choosing it. You don’t need a GitHub repository.
+Right-click a card and choose Codex or Claude Code. Supported official desktop apps open a draft for you to review and send. On Windows, choose a local Git project root; on macOS and Linux, choose the local project folder. If the installed app isn't supported, you can copy the complete draft instead.
 
 | Destination | What opens |
 | :--- | :--- |

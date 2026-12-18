@@ -31,6 +31,8 @@ def main(archive):
             p = run(str(exe), "--check-ui", env=env, cwd=tmp, text=True, capture_output=True)
             if "WKWebView rendered the project workspace" not in p.stdout:
                 raise RuntimeError(f"WebView did not acknowledge UI on launch {i+1}: {p}")
+            assert "Native Codex and Claude draft reviewers rendered and closed" in p.stdout, p
+            assert not (db.parent / "desktop-bindings.json").exists()
             with sqlite3.connect(db) as conn:
                 assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
                 if i == 0:
@@ -41,6 +43,6 @@ def main(archive):
             with socket.socket() as listener:
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind(("127.0.0.1", 4320))
-        print("PASS: signed bundle, both slices, real WKWebView twice, SQLite preserved, port released")
+        print("PASS: signed bundle, both slices, real WKWebView map and both reviewers twice, SQLite preserved, port released")
 if __name__ == "__main__":
     main(sys.argv[1])

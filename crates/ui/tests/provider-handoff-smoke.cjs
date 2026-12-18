@@ -7,6 +7,8 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
 const dist = resolve(process.env.GOOSEDESK_TEST_WEB || process.argv[2] || 'crates/ui/dist');
 const app = 'http://127.0.0.1:4319';
 const other = 'http://127.0.0.1:4320';
+const linux = 'http://127.0.0.1:4321';
+const unsupported = 'http://127.0.0.1:4931';
 const fixture = {revision:3,projects:[{id:'project-QA',title:'Mock Project',trees:[
   {id:'tree-QA',title:'Mock Tree',nodes:[
     {id:'node-QA',parent_id:null,title:'Mock Card',kind:'task',status:'todo',notes:'NOT_IPC_DATA'},
@@ -28,17 +30,18 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'applica
     launch={...launch,executablePath:process.env.GOOSEDESK_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage']};
   }
   const browser = await chromium.launch(launch);
-  async function load(origin, bridge, lang, theme='light', fail=false) {
+  async function load(origin, bridge, lang, theme='light', fail=false, unix=false) {
     const page=await browser.newPage({viewport:{width:1250,height:850},reducedMotion:'reduce'});
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(5000);
-    await page.addInitScript(({bridge,lang,theme,fail})=>{
+    await page.addInitScript(({bridge,lang,theme,fail,unix})=>{
       localStorage.setItem('goosedesk.lang',lang);
       localStorage.setItem('goosedesk.theme',theme);
       window.recordedCalls=[];
+      if(unix) Object.defineProperty(window,'__GOOSEDESK_UNIX_PROVIDER_REVIEW',{value:true});
       if(bridge) window.__TAURI_INTERNALS__={invoke:async(command,params)=>{window.recordedCalls.push([command,params]); if (fail) throw Error('mock review failure');}};
-    },{bridge,lang,theme,fail});
+    },{bridge,lang,theme,fail,unix});
     await page.route('**/*',r=>{
       const uri=new URL(r.request().url());
       if(uri.origin!==origin) return r.abort();
@@ -82,8 +85,8 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'applica
         assert.equal(result.after,result.before,'initial RAF must not steal keyboard navigation');
       } finally {await page.close();}
     }
-    for(const [origin,bridge] of [[app,false],[other,true]]) {
-      const {page,card,errors}=await load(origin,bridge,'en');
+    for(const [origin,bridge,unix] of [[app,false,false],[other,true,false],[linux,true,false],[linux,false,true],[unsupported,true,true]]) {
+      const {page,card,errors}=await load(origin,bridge,'en','light',false,unix);
       await card.click({button:'right'});
       await page.getByRole('menu').waitFor();
       assert.equal(await page.locator('#node-menu-codex,#node-menu-claude').count(),0);
@@ -131,6 +134,22 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'applica
       assert.deepEqual(errors,[]);
       await page.close();
     }
+    for(const origin of [other,linux]) {
+      const {page,card,errors}=await load(origin,true,'en','dark',false,true);
+      try {
+        assert.equal(await page.locator('#goosedesk-codex-settings').count(),0,
+          'POSIX map must not inherit Windows settings');
+        for(const [seller,command] of [['codex','codex_open_review'],['claude','claude_open_review']]){
+          await card.press('Shift+F10');
+          await page.locator('#node-menu-'+seller).click();
+          assert.deepEqual(await page.evaluate(()=>window.recordedCalls.at(-1)),[command,{
+            scope:{project:'project-QA',tree:'tree-QA',node:'node-nested-QA',lang:'en',dark:true}
+          }]);
+        }
+        assert.equal(await page.evaluate(()=>window.recordedCalls.length),2);
+        assert.deepEqual(errors,[]);
+      } finally {await page.close();}
+    }
     const {page,card}=await load(app,true,'ru','dark',true);
     await page.setViewportSize({width:750,height:390});
     await card.dispatchEvent('contextmenu',{button:2,clientX:745,clientY:388});
@@ -140,6 +159,6 @@ const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'applica
     await page.getByRole('menuitem',{name:expected.ru[1],exact:true}).click();
     await page.getByText(/Не удалось открыть окно Claude Code/).waitFor();
     await page.close();
-    console.log('PASS: 3 languages × 2 themes; unchanged local provider marks, keyboard and pointer, scoped provider dispatch, browser/macOS-origin exclusion, short viewport, and localized failure.');
+    console.log('PASS: 3 languages × 2 themes; unchanged local provider marks, keyboard and pointer, scoped provider dispatch, browser/origin/bootstrap guard, both native POSIX map routes, Windows-only settings kept separate, short viewport, and localized failure.');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

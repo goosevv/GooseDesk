@@ -1,21 +1,21 @@
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        // The macOS preview has no privileged webview commands. Do not generate
-        // or validate the Windows provider permissions for this target.
-        tauri_build::try_build(
-            tauri_build::Attributes::new()
-                .capabilities_path_pattern("capabilities/mac-local-view.json"),
-        )
-        .expect("generate macOS app context");
-    }
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
-        && std::env::var_os("CARGO_FEATURE_LINUX_NATIVE").is_some()
+    let target = std::env::var("CARGO_CFG_TARGET_OS");
+    if target.as_deref() == Ok("macos")
+        || (target.as_deref() == Ok("linux")
+            && std::env::var_os("CARGO_FEATURE_LINUX_NATIVE").is_some())
     {
-        tauri_build::try_build(
-            tauri_build::Attributes::new()
-                .capabilities_path_pattern("capabilities/linux-local-view.json"),
-        )
-        .expect("generate Linux app context");
+        tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new().commands(&[
+                "codex_open_review",
+                "claude_open_review",
+                "codex_review",
+                "codex_pick_folder",
+                "codex_prepare_desktop",
+                "codex_start_desktop",
+                "codex_cancel",
+            ]),
+        ))
+        .expect("generate platform-scoped Desktop review capabilities");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         tauri_build::try_build(tauri_build::Attributes::new().app_manifest(

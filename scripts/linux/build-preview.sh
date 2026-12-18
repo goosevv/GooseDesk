@@ -51,7 +51,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: GooseDesk Contributors
 Homepage: https://github.com/goosevv/GooseDesk
-Depends: $depends, xdg-utils
+Depends: $depends, xdg-utils, libglib2.0-bin
 Description: Local project maps and task planning (Linux preview)
  Native GTK desktop preview with offline SQLite storage.
 CONTROL

@@ -3,13 +3,40 @@ use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+/// Private Windows-only settings commands. POSIX does not inherit these.
 pub(super) fn ipc() -> Option<(JsValue, js_sys::Function)> {
     let window = web_sys::window()?;
-    let current = window.location().origin().ok()?;
-    if current != "http://127.0.0.1:4319" {
+    if window.location().origin().ok()? != "http://127.0.0.1:4319" {
         return None;
     }
-    let internal = js_sys::Reflect::get(&window, &JsValue::from_str("__TAURI_INTERNALS__")).ok()?;
+    bridge(&window)
+}
+
+fn handoff_ipc() -> Option<(JsValue, js_sys::Function)> {
+    let window = web_sys::window()?;
+    match window.location().origin().ok()?.as_str() {
+        "http://127.0.0.1:4319" => bridge(&window),
+        "http://127.0.0.1:4320" | "http://127.0.0.1:4321" => {
+            // Set by the native app only when its narrow review backend is registered.
+            // The definitive origin and window checks still live in native commands.
+            if js_sys::Reflect::get(
+                &window,
+                &JsValue::from_str("__GOOSEDESK_UNIX_PROVIDER_REVIEW"),
+            )
+            .ok()?
+            .as_bool()
+                != Some(true)
+            {
+                return None;
+            }
+            bridge(&window)
+        }
+        _ => None,
+    }
+}
+
+fn bridge(window: &web_sys::Window) -> Option<(JsValue, js_sys::Function)> {
+    let internal = js_sys::Reflect::get(window, &JsValue::from_str("__TAURI_INTERNALS__")).ok()?;
     let invoke = js_sys::Reflect::get(&internal, &JsValue::from_str("invoke"))
         .ok()?
         .dyn_into()
@@ -79,9 +106,7 @@ impl Handoff {
 
 #[component]
 pub(crate) fn HandoffNodeMenu(a: App, node_id: String, close_menu: Callback<()>) -> impl IntoView {
-    // Windows native runs on :4319. The browser and the :4320 macOS preview
-    // intentionally have no provider actions until they provide the bridge.
-    ipc().is_some().then(|| {
+    handoff_ipc().is_some().then(|| {
         [Handoff::Codex, Handoff::Claude].into_iter().map(|destination| {
             let node_id = node_id.clone();
             view! {
@@ -89,7 +114,7 @@ pub(crate) fn HandoffNodeMenu(a: App, node_id: String, close_menu: Callback<()>)
                     disabled=move||a.preview.with(Option::is_some)
                     on:click=move |_| {
                         if a.preview.with_untracked(Option::is_some) { return; }
-                        let Some((internal,invoke)) = ipc() else { return; };
+                        let Some((internal,invoke)) = handoff_ipc() else { return; };
                         let (project,tree)=a.ids();
                         let params=serde_json::json!({"scope":{
                             "project":project,"tree":tree,"node":node_id,

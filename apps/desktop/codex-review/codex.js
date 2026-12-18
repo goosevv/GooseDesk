@@ -135,10 +135,35 @@ const claudeWords = {
     desktopFailed:'Could not open Claude Code. No task was submitted.',desktopPath:'Could not pass this folder to Claude Code. Choose another local folder.',unknown:'The Claude Code review is unavailable.'
   }
 };
+const unixWords = {
+  ru: {
+    desktopUnavailable:'Не найдено официальное приложение Codex Desktop. Установите его или скопируйте текст вручную.',
+    desktopFailed:'Не удалось открыть Codex Desktop. Задача не отправлена.',
+    macSelected:'Текст выделен. Нажмите ⌘C, чтобы скопировать.',
+    folder:'Папка проекта', folderGuide:'Выберите папку проекта на этом компьютере. Создавать Git-репозиторий не обязательно.',
+    unsupported:'Не удалось подтвердить папку. Выберите существующую папку проекта на этом компьютере.'
+  },
+  uk: {
+    desktopUnavailable:'Не знайдено офіційного застосунку Codex Desktop. Установіть його або скопіюйте текст вручну.',
+    desktopFailed:'Не вдалося відкрити Codex Desktop. Завдання не надіслано.',
+    macSelected:'Текст виділено. Натисніть ⌘C, щоб скопіювати.',
+    folder:'Папка проєкту', folderGuide:'Виберіть папку проєкту на цьому комп’ютері. Створювати Git-репозиторій не обов’язково.',
+    unsupported:'Не вдалося підтвердити папку. Виберіть наявну папку проєкту на цьому комп’ютері.'
+  },
+  en: {
+    desktopUnavailable:'The official Codex Desktop app was not found. Install it, or copy the draft manually.',
+    desktopFailed:'Could not open Codex Desktop. No task was submitted.',
+    macSelected:'Text selected. Press ⌘C to copy.',
+    folder:'Project folder', folderGuide:'Choose the project folder on this computer. A Git repository is not required.',
+    unsupported:'Could not validate the folder. Choose an existing project folder on this computer.'
+  }
+};
 const by = id => document.getElementById(id);
 const invoke = (command, payload = {}) => window.__TAURI_INTERNALS__.invoke(command,payload);
 const targetInputs = document.querySelectorAll('input[name="codex-target"]');
-const target = () => state?.provider === 'claude' || targetInputs[0].checked ? 'desktop' : 'cli';
+const unix = value => value?.shell === 'macos' || value?.shell === 'linux';
+const desktopOnly = () => unix(state) || window.__GOOSEDESK_UNIX_PROVIDER_REVIEW === true || state?.provider === 'claude';
+const target = () => desktopOnly() || targetInputs[0].checked ? 'desktop' : 'cli';
 let state, confirmed, pending, stale = false, folderOnlyOffered = false, t = {...words.en,...desktop.en};
 
 function notice(error) {
@@ -160,18 +185,19 @@ function setButtons() {
   const off = !!pending || stale || state?.busy;
   const noDraft = !!off || !state?.folder || !!state?.folder_invalid || !by('prompt').value.trim();
   by('cli-options').hidden = !cli;
-  by('lock').textContent = cli ? (state?.run_enabled && state.cli ? t.ready : t.locked) : t.desktopReady;
-  document.querySelector('.target-picker').hidden = state?.provider === 'claude';
-  targetInputs.forEach(input => { input.disabled = !!off || state?.provider === 'claude'; });
+  const missingApp = !cli && state?.desktop_available === false;
+  by('lock').textContent = cli ? (state?.run_enabled && state.cli ? t.ready : t.locked) : (missingApp ? t.desktopUnavailable : t.desktopReady);
+  document.querySelector('.target-picker').hidden = desktopOnly();
+  targetInputs.forEach(input => { input.disabled = !!off || desktopOnly(); });
   by('pick').disabled = !!off;
   by('refresh-cli').disabled = !!off;
   by('task-model').disabled = !!off || !state?.models?.length;
-  by('approve').disabled = noDraft || (cli && (!state?.run_enabled || !state?.cli));
+  by('approve').disabled = noDraft || missingApp || (cli && (!state?.run_enabled || !state?.cli));
   by('folder-only').hidden = cli || !folderOnlyOffered;
-  by('folder-only').disabled = noDraft || cli || !folderOnlyOffered;
+  by('folder-only').disabled = noDraft || missingApp || cli || !folderOnlyOffered;
 }
 function render(next, initial = false) {
-  if (state && (next.card.revision !== state.card.revision || next.provider !== state.provider)) {
+  if (state && (next.card.revision !== state.card.revision || next.provider !== state.provider || next.shell !== state.shell)) {
     notice('review_changed');
     setButtons();
     return;
@@ -180,6 +206,9 @@ function render(next, initial = false) {
   state = next;
   t = {...(words[state.lang] || words.en),...(desktop[state.lang] || desktop.en)};
   const isClaude = state.provider === 'claude';
+  if (unix(state)) Object.assign(t,unixWords[state.lang] || unixWords.en);
+  if (state.shell === 'macos') t.selected = t.macSelected;
+
   if (isClaude) Object.assign(t,claudeWords[state.lang] || claudeWords.en);
   const brand = isClaude ? 'Claude Code' : 'Codex';
   document.documentElement.dataset.reviewBrand = brand;

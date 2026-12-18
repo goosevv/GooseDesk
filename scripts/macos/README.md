@@ -24,4 +24,4 @@ Replace `<version>` with the built version. The ZIP contains `GooseDesk.app`, a 
 
 This macOS build uses ad-hoc signing only: it is not signed with an Apple Developer ID and is not notarized. It is not a Windows updater asset. For general distribution, separately authorize Developer ID signing, notarization and a clean-Mac Gatekeeper check. Do not disable Gatekeeper to run a CI build.
 
-The Windows native updater and automatic Codex/Claude handoff are not available in the macOS app; ordinary manual AI prompt export remains available.
+The macOS app can open a reviewed card as an unsent draft in an installed, verified Codex or Claude desktop app. Choose a local project folder with or without Git, confirm the draft, then send it in that app. The Windows updater and CLI settings are not used. Manual AI prompt export remains available.

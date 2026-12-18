@@ -3,7 +3,7 @@
 use goosedesk_server::runtime::{self, LocalService};
 use std::{error::Error, io, path::PathBuf, process::Command};
 use tauri::{
-    WebviewUrl, WebviewWindow, WindowEvent, Wry,
+    WebviewUrl, WindowEvent,
     webview::{DownloadEvent, NewWindowResponse, PermissionResponse, WebviewWindowBuilder},
 };
 use url::Url;
@@ -29,33 +29,6 @@ fn open_external(page: &str) {
     let _ = Command::new("xdg-open").arg(page).spawn();
 }
 
-fn check_native_ui(window: WebviewWindow<Wry>, handle: tauri::AppHandle<Wry>) {
-    std::thread::spawn(move || {
-        use std::time::Duration;
-        // Run a fixed DOM check on the real window. No remote debugging,
-        // screenshot service, arbitrary evaluation flag or native web capability.
-        for _ in 0..80 {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let result = window.eval_with_callback(
-                "!!document.querySelector('.desk .sidebar') && !!document.querySelector('.desk .project-head') && !!document.querySelector('.desk .canvas-map')",
-                move |json| { let _ = tx.send(json); },
-            );
-            if result.is_ok()
-                && rx
-                    .recv_timeout(Duration::from_millis(650))
-                    .is_ok_and(|value| value.trim() == "true")
-            {
-                println!("GooseDesk Linux: WebKitGTK rendered the project workspace");
-                handle.exit(0);
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        eprintln!("WebKitGTK did not render the seeded GooseDesk map");
-        handle.exit(2);
-    });
-}
-
 pub fn run() -> Result<(), Box<dyn Error>> {
     let smoke = std::env::args_os()
         .nth(1)
@@ -74,6 +47,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let downloads = app_url.clone();
 
     tauri::Builder::default()
+        .manage(crate::unix_review::Native::for_run(smoke))
+        .invoke_handler(tauri::generate_handler![
+            crate::unix_review::codex_open_review,
+            crate::unix_review::claude_open_review,
+            crate::unix_review::codex_review,
+            crate::unix_review::codex_pick_folder,
+            crate::unix_review::codex_prepare_desktop,
+            crate::unix_review::codex_start_desktop,
+            crate::unix_review::codex_cancel,
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             let owner = handle.clone();
@@ -90,18 +73,23 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .resizable(true)
                     .inner_size(1360.0, 900.0)
                     .min_inner_size(720.0, 500.0)
+                    .initialization_script(crate::unix_review::MARKER)
                     .devtools(false)
                     .on_permission_request(|_, _| PermissionResponse::Deny)
                     .on_navigation(move |url| {
                         if nav::is_release(url) {
-                            open_external(nav::RELEASES);
+                            if !smoke {
+                                open_external(nav::RELEASES);
+                            }
                             return false;
                         }
                         nav::nav(url, &allowed)
                     })
-                    .on_new_window(|url, _| {
+                    .on_new_window(move |url, _| {
                         if nav::is_release(&url) || nav::is_github_repository(&url) {
-                            open_external(url.as_str());
+                            if !smoke {
+                                open_external(url.as_str());
+                            }
                         }
                         NewWindowResponse::Deny
                     })
@@ -120,7 +108,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             });
             if smoke {
-                check_native_ui(window, handle);
+                crate::unix_ui_smoke::run(window, handle, "GooseDesk Linux: WebKitGTK");
             }
             Ok(())
         })

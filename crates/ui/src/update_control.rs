@@ -91,6 +91,7 @@ pub(super) fn UpdateControl(a: App) -> impl IntoView {
     Effect::new(move || refresh_status(true));
     let quit_blocked = move || {
         a.busy.get()
+            || a.transfer_open.get()
             || a.dialog.get().is_some()
             || a.preview.with(|v| v.is_some())
             || a.patch.with(|p| !p.trim().is_empty())

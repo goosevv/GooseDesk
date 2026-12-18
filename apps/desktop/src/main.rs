@@ -4,7 +4,12 @@
 mod caption;
 #[cfg(any(target_os = "windows", test))]
 mod codex_connect;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-native"),
+    test
+))]
 mod codex_job;
 #[cfg(target_os = "windows")]
 mod codex_job_windows;
@@ -12,7 +17,12 @@ mod codex_job_windows;
 mod codex_native;
 #[cfg(windows)]
 mod codex_terminal;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-native"),
+    test
+))]
 mod desktop_handoff;
 #[cfg(all(target_os = "linux", feature = "linux-native"))]
 mod linux;
@@ -25,6 +35,22 @@ mod macos;
     test
 ))]
 mod nav;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-native"),
+    all(unix, test)
+))]
+mod unix_desktop_handler;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-native")
+))]
+mod unix_review;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-native")
+))]
+mod unix_ui_smoke;
 #[cfg(target_os = "windows")]
 mod update;
 #[cfg(any(target_os = "windows", test))]

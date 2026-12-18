@@ -1,6 +1,6 @@
 [package]
 name = "goosedesk"
-version = "0.6.10"
+version = "0.6.11"
 edition = "2024"
 publish = false
 
@@ -8,7 +8,7 @@ publish = false
 
 [features]
 # Keep core/Windows updater tests usable on Linux without system GUI libraries.
-linux-native = ["dep:goosedesk-server", "dep:tauri"]
+linux-native = ["dep:goosedesk-server", "dep:goosedesk-storage", "dep:gtk", "dep:tauri", "dep:tempfile", "dep:uuid"]
 
 [dependencies]
 goosedesk-core = { path = "../../crates/core" }
@@ -24,10 +24,17 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 
 [target.'cfg(target_os = "macos")'.dependencies]
 goosedesk-server = { path = "../server" }
+goosedesk-storage = { path = "../../crates/storage" }
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
 tauri = { version = "2.13", default-features = false, features = ["wry"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 goosedesk-server = { path = "../server", optional = true }
+goosedesk-storage = { path = "../../crates/storage", optional = true }
+gtk = { version = "0.19", optional = true }
+tempfile = { version = "3", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
 tauri = { version = "2.13", default-features = false, features = ["wry"], optional = true }
 
 [target.'cfg(windows)'.dependencies]

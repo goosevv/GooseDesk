@@ -42,3 +42,5 @@ The smoke test extracts the package without installing it, uses an isolated
 XDG profile, launches the actual WebKitGTK map twice, checks SQLite persistence,
 and verifies the loopback port is released. No global browser settings or
 WebKit sandbox settings are changed.
+
+If a supported official Codex Desktop or Claude Desktop app is installed, GooseDesk can open a locally reviewed card as an unsent draft. The Linux Claude Desktop app is [in beta for Debian and Ubuntu](https://code.claude.com/docs/en/desktop-linux). No Windows updater or terminal fallback is used; copy the full draft if a compatible desktop app cannot be verified.

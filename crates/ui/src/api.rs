@@ -8,13 +8,13 @@ pub struct Error {
     pub status: Option<u16>,
     pub detail: String,
 }
-fn net(error: impl std::fmt::Display) -> Error {
+pub(super) fn net(error: impl std::fmt::Display) -> Error {
     Error {
         status: None,
         detail: error.to_string(),
     }
 }
-async fn checked(response: Response) -> Result<Response, Error> {
+pub(super) async fn checked(response: Response) -> Result<Response, Error> {
     if response.ok() {
         return Ok(response);
     }
@@ -47,7 +47,7 @@ fn loc(project: &str, tree: &str) -> String {
         js_sys::encode_uri_component(tree)
     )
 }
-async fn decode<T: for<'de> Deserialize<'de>>(response: Response) -> Result<T, Error> {
+pub(super) async fn decode<T: for<'de> Deserialize<'de>>(response: Response) -> Result<T, Error> {
     checked(response).await?.json().await.map_err(net)
 }
 pub async fn load() -> Result<Workspace, Error> {

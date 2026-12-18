@@ -4,7 +4,8 @@
   'use strict';
   const bar = document.querySelector('#popup-caption');
   const bridge = window.__TAURI_INTERNALS__;
-  if (!bar || window !== window.top || typeof bridge?.invoke !== 'function') return;
+  if (!bar || window !== window.top || typeof bridge?.invoke !== 'function'
+    || window.__GOOSEDESK_UNIX_PROVIDER_REVIEW === true) return;
   const send = action => bridge.invoke('codex_popup_caption', {action});
   const words = {
     ru: ['Управление окном', 'Свернуть', 'Развернуть', 'Восстановить', 'Закрыть'],

@@ -122,6 +122,10 @@ thread_local! {
     static CAMERA: RefCell<HashMap<String,(f64,f64)>> = RefCell::new(HashMap::new());
 }
 
+pub(crate) fn reset_transfer_camera() {
+    CAMERA.with_borrow_mut(HashMap::clear);
+}
+
 fn frame(run: impl FnOnce() + 'static) {
     if let Some(w) = web_sys::window() {
         let call = Closure::once_into_js(run);
@@ -139,7 +143,7 @@ fn focus_id(id: String) {
         }
     });
 }
-fn offset_key(tree: &str, node: &str) -> String {
+pub(crate) fn offset_key(tree: &str, node: &str) -> String {
     format!("goosedesk.canvas.{}:{tree}:{node}", tree.len())
 }
 pub(crate) fn read_offset(tree: &str, node: &str) -> Option<Point> {
@@ -584,6 +588,72 @@ pub(crate) fn base_layout(tree: &Tree) -> Vec<model::Place> {
         position.x -= 250;
     }
     positions
+}
+
+pub(crate) struct InitialCardPlacement {
+    tree: String,
+    id: String,
+    offset: Point,
+}
+impl InitialCardPlacement {
+    pub(crate) fn store(self) {
+        let (x, y) = self.offset;
+        put_setting(&offset_key(&self.tree, &self.id), &format!("{x},{y}"));
+    }
+}
+
+/// Choose a free starting point without overwriting any existing card's offset.
+pub(crate) fn duplicate_position(
+    tree: &Tree,
+    folded: &[String],
+    source: &str,
+    duplicate: &str,
+) -> Option<InitialCardPlacement> {
+    let mut visible = tree.clone();
+    model::hide_folded(&mut visible, folded);
+    let positions = base_layout(&visible);
+    let fresh = positions.iter().find(|p| p.node.id == duplicate)?;
+    let base = (fresh.x, fresh.y);
+    let moving = Card {
+        anchor: base,
+        width: fresh.width,
+        // Covers the card at the normal CSS height (single-line title + status).
+        half_height: 40,
+    };
+    let source_at = |p: &model::Place| {
+        placed(
+            (p.x, p.y),
+            read_offset(&tree.id, &p.node.id).unwrap_or_default(),
+        )
+    };
+    let obstacles = positions
+        .iter()
+        .filter(|p| p.node.id != duplicate)
+        .map(|p| Card {
+            anchor: source_at(p),
+            width: p.width,
+            // Leave space for the existing comment bubble and fold control.
+            half_height: 52,
+        })
+        .collect::<Vec<_>>();
+    let preferred = if read_offset(&tree.id, source).is_some_and(|offset| offset != (0, 0)) {
+        positions
+            .iter()
+            .find(|p| p.node.id == source)
+            .map(|p| {
+                let (x, y) = source_at(p);
+                (x, y + 122)
+            })
+            .unwrap_or(base)
+    } else {
+        base
+    };
+    let placement = Placement::new(base, MAX_OFFSET, moving, obstacles).nearest(preferred)?;
+    (placement != base).then_some(InitialCardPlacement {
+        tree: tree.id.clone(),
+        id: duplicate.to_owned(),
+        offset: (placement.0 - base.0, placement.1 - base.1),
+    })
 }
 
 #[component]

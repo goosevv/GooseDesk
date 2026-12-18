@@ -62,6 +62,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let allowed = app_url.clone();
     let downloads = app_url.clone();
     tauri::Builder::default()
+        .manage(crate::unix_review::Native::for_run(smoke))
+        .invoke_handler(tauri::generate_handler![
+            crate::unix_review::codex_open_review,
+            crate::unix_review::claude_open_review,
+            crate::unix_review::codex_review,
+            crate::unix_review::codex_pick_folder,
+            crate::unix_review::codex_prepare_desktop,
+            crate::unix_review::codex_start_desktop,
+            crate::unix_review::codex_cancel,
+        ])
         .setup(move |app| {
             let owner = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -76,15 +86,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 .resizable(true)
                 .inner_size(1360.0, 900.0)
                 .min_inner_size(720.0, 500.0)
+                .initialization_script(crate::unix_review::MARKER)
                 .devtools(false)
                 .disable_drag_drop_handler()
                 .on_permission_request(|_, _| PermissionResponse::Deny)
                 .on_navigation(move |url| {
-                    if nav::is_release(url) { open_external(nav::RELEASES); return false; }
+                    if nav::is_release(url) {
+                        if !smoke {
+                            open_external(nav::RELEASES);
+                        }
+                        return false;
+                    }
                     nav::nav(url, &allowed)
                 })
-                .on_new_window(|url, _| {
-                    if nav::is_release(&url) || nav::is_github_repository(&url) { open_external(url.as_str()); }
+                .on_new_window(move |url, _| {
+                    if nav::is_release(&url) || nav::is_github_repository(&url) {
+                        if !smoke {
+                            open_external(url.as_str());
+                        }
+                    }
                     NewWindowResponse::Deny
                 })
                 .on_download(move |_, event| match event {
@@ -93,37 +113,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 })
                 .build()?;
             window.center()?;
-            if smoke {
-                let view = window.clone();
-                let handle = app.handle().clone();
-                // Exercise the actual WKWebView and compiled WASM, not an HTTP
-                // health check. Fixed script; no arbitrary evaluation or IPC.
-                std::thread::spawn(move || {
-                    use std::time::Duration;
-                    for _ in 0..80 {
-                        let (tx, rx) = std::sync::mpsc::channel();
-                        let result = view.eval_with_callback(
-                            "!!(document.querySelector('.desk .sidebar') && document.querySelector('.project-head, .empty-new-project'))",
-                            move |json| { let _ = tx.send(json); },
-                        );
-                        if result.is_ok() && rx.recv_timeout(Duration::from_millis(500))
-                            .is_ok_and(|value| value.trim() == "true") {
-                            println!("GooseDesk macOS: WKWebView rendered the project workspace");
-                            handle.exit(0);
-                            return;
-                        }
-                        std::thread::sleep(Duration::from_millis(250));
-                    }
-                    eprintln!("WKWebView did not render GooseDesk");
-                    handle.exit(2);
-                });
-            }
             // Closing the only document window also releases the loopback
             // listener. Cmd+Q uses Tauri's standard macOS application menu.
             let app_handle = app.handle().clone();
+            let lifecycle = app_handle.clone();
             window.on_window_event(move |event| {
-                if matches!(event, WindowEvent::Destroyed) { app_handle.exit(0); }
+                if matches!(event, WindowEvent::Destroyed) {
+                    lifecycle.exit(0);
+                }
             });
+            if smoke {
+                crate::unix_ui_smoke::run(window, app_handle, "GooseDesk macOS: WKWebView");
+            }
             Ok(())
         })
         .run(tauri::generate_context!())?;

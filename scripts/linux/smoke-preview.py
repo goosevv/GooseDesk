@@ -53,6 +53,8 @@ def main(deb):
         for launch in (1, 2):
             p = run(str(exe), "--check-ui", env=env, cwd=tmp, capture_output=True, text=True)
             assert "WebKitGTK rendered the project workspace" in p.stdout, p
+            assert "Native Codex and Claude draft reviewers rendered and closed" in p.stdout, p
+            assert not (db.parent / "desktop-bindings.json").exists()
             assert db.is_file() and db.stat().st_mode & 0o777 == 0o600
             with sqlite3.connect(db) as conn:
                 assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
@@ -64,7 +66,7 @@ def main(deb):
                 else:
                     assert state["projects"][0]["title"] == MARKER
             assert_port_released()
-        print("PASS: packaged Linux executable, native WebKitGTK map twice, XDG SQLite persisted, port released")
+        print("PASS: packaged Linux executable, native WebKitGTK map and both reviewers twice, XDG SQLite persisted, port released")
 
 if __name__ == "__main__":
     main(sys.argv[1])

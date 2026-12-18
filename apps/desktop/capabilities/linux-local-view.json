@@ -1,7 +1,20 @@
 {
   "identifier": "linux-local-view",
-  "description": "The Linux project map requires no native IPC permissions.",
-  "platforms": ["linux"],
-  "webviews": ["linux-map"],
-  "permissions": []
+  "description": "The linux map may only request a separate Codex or Claude desktop draft review.",
+  "platforms": [
+    "linux"
+  ],
+  "local": false,
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:4321/"
+    ]
+  },
+  "webviews": [
+    "linux-map"
+  ],
+  "permissions": [
+    "allow-codex-open-review",
+    "allow-claude-open-review"
+  ]
 }

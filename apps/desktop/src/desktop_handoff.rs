@@ -35,7 +35,7 @@ impl DesktopMode {
             (Provider::Claude, true) => Self::ClaudeFolderOnly,
         }
     }
-    fn provider(self) -> Provider {
+    pub(crate) fn provider(self) -> Provider {
         match self {
             Self::Draft | Self::FolderOnly => Provider::Codex,
             Self::ClaudeDraft | Self::ClaudeFolderOnly => Provider::Claude,
@@ -102,6 +102,36 @@ fn append_component(url: &mut String, value: &str) -> Result<(), &'static str> {
 
 impl DesktopLink {
     pub(crate) fn new(path: &Path, prompt: &str, mode: DesktopMode) -> Result<Self, &'static str> {
+        Self::with_path(win32_absolute(path)?, prompt, mode)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn new_unix(
+        path: &Path,
+        prompt: &str,
+        mode: DesktopMode,
+    ) -> Result<Self, &'static str> {
+        use std::path::Component;
+        let text = path.to_str().ok_or("desktop_path_invalid")?;
+        if !path.is_absolute()
+            || path.components().nth(1).is_none()
+            || text.chars().any(char::is_control)
+            || text.starts_with("//")
+            || text
+                .split('/')
+                .skip(1)
+                .any(|p| matches!(p, "" | "." | ".."))
+            || path
+                .components()
+                .skip(1)
+                .any(|p| !matches!(p, Component::Normal(_)))
+        {
+            return Err("desktop_path_invalid");
+        }
+        Self::with_path(text, prompt, mode)
+    }
+
+    fn with_path(path: &str, prompt: &str, mode: DesktopMode) -> Result<Self, &'static str> {
         if !safe_prompt(prompt) {
             return Err("invalid_input");
         }
@@ -109,7 +139,7 @@ impl DesktopLink {
             Provider::Codex => NEW_CHAT,
             Provider::Claude => CLAUDE_CODE,
         });
-        append_component(&mut url, win32_absolute(path)?)?;
+        append_component(&mut url, path)?;
         if matches!(mode, DesktopMode::Draft | DesktopMode::ClaudeDraft) {
             url.push_str(if mode == DesktopMode::ClaudeDraft {
                 "&q="
@@ -139,7 +169,7 @@ impl DesktopLink {
         Self::new(&approved.folder.path, &approved.prompt, mode)
     }
 
-    fn dispatch(
+    pub(crate) fn dispatch(
         self,
         open_uri: impl FnOnce(&str) -> Result<(), &'static str>,
     ) -> Result<Opened, &'static str> {
@@ -500,5 +530,72 @@ mod tests {
             assert_eq!(result, Err(code));
             assert_eq!(tried.get(), 1);
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_link_tests {
+    use super::*;
+
+    #[test]
+    fn fixed_posix_composers_encode_literal_folder_and_text_without_sending() {
+        for (mode, expected, field) in [
+            (DesktopMode::Draft, "codex://threads/new?path=", "prompt"),
+            (DesktopMode::ClaudeDraft, "claude://code/new?folder=", "q"),
+        ] {
+            let link = DesktopLink::new_unix(
+                Path::new("/home/user/Мапа & play"),
+                "text?
+файл &send=1 # %",
+                mode,
+            )
+            .unwrap();
+            link.dispatch(|uri| {
+                assert!(uri.starts_with(expected));
+                let parsed = url::Url::parse(uri).unwrap();
+                let pairs: Vec<_> = parsed.query_pairs().into_owned().collect();
+                assert_eq!(pairs[0].1, "/home/user/Мапа & play");
+                assert_eq!(
+                    pairs[1],
+                    (
+                        field.into(),
+                        "text?
+файл &send=1 # %"
+                            .into()
+                    )
+                );
+                assert_eq!(pairs.len(), 2);
+                assert!(parsed.fragment().is_none());
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn posix_rejects_nonlocal_paths_and_only_omits_overlong_prompts_on_explicit_fallback() {
+        for invalid in [
+            "/",
+            "//server/dir",
+            "foo",
+            "/tmp/../foo",
+            "/tmp/bad
+path",
+            "/foo//bar",
+        ] {
+            assert!(DesktopLink::new_unix(Path::new(invalid), "task", DesktopMode::Draft).is_err());
+        }
+        let wide = "😀".repeat(1000);
+        assert!(matches!(
+            DesktopLink::new_unix(Path::new("/home/user"), &wide, DesktopMode::Draft),
+            Err("desktop_link_too_long")
+        ));
+        let link =
+            DesktopLink::new_unix(Path::new("/home/user"), &wide, DesktopMode::FolderOnly).unwrap();
+        link.dispatch(|uri| {
+            assert_eq!(uri, "codex://threads/new?path=%2Fhome%2Fuser");
+            Ok(())
+        })
+        .unwrap();
     }
 }

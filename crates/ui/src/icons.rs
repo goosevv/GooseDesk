@@ -27,6 +27,9 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "network" => {
             r#"<rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/>"#
         }
+        "copy" => {
+            r#"<rect width="13" height="13" x="8" y="8" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/>"#
+        }
         "clipboard-copy" => {
             r#"<path d="m15 11l-3 3l3 3m1-13h2a2 2 0 0 1 2 2v4m0 4h-8"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><rect width="8" height="4" x="8" y="2" rx="1"/>"#
         }
@@ -58,6 +61,8 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "download" => {
             r#"<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>"#
         }
+        "arrow-right-left" => r#"<path d="m16 3 4 4-4 4M20 7H4m4 14-4-4 4-4M4 17h16"/>"#,
+        "upload" => r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m14-7-5-5-5 5m5-5v12"/>"#,
         "history" => {
             r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>"#
         }

@@ -1,7 +1,20 @@
 {
   "identifier": "mac-local-view",
-  "description": "The local macOS project map requires no native IPC permissions.",
-  "platforms": ["macOS"],
-  "webviews": ["mac-map"],
-  "permissions": []
+  "description": "The macOS map may only request a separate Codex or Claude desktop draft review.",
+  "platforms": [
+    "macOS"
+  ],
+  "local": false,
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:4320/"
+    ]
+  },
+  "webviews": [
+    "mac-map"
+  ],
+  "permissions": [
+    "allow-codex-open-review",
+    "allow-claude-open-review"
+  ]
 }

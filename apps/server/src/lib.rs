@@ -1,5 +1,6 @@
 //! Same-origin API and static UI for the loopback-only GooseDesk service.
 pub mod runtime;
+mod transfer;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, Request, State, rejection::JsonRejection},
@@ -45,6 +46,7 @@ pub fn router_with_extra(store: Store, web_dir: PathBuf, port: u16, extra: Route
         .route("/api/checkpoints/preview", post(preview_checkpoint))
         .route("/api/checkpoints/restore", post(restore_checkpoint))
         .route("/api/undo", post(undo))
+        .merge(transfer::routes())
         .fallback_service(ServeDir::new(web_dir))
         .with_state(state.clone())
         .merge(extra)
@@ -85,7 +87,9 @@ impl From<StorageError> for ApiError {
             StorageError::Conflict | StorageError::NoUndo | StorageError::CheckpointAttachment => {
                 Self::new(StatusCode::CONFLICT, err.to_string())
             }
-            StorageError::CheckpointNotFound => Self::new(StatusCode::NOT_FOUND, err.to_string()),
+            StorageError::CheckpointNotFound | StorageError::NoTransferRecovery => {
+                Self::new(StatusCode::NOT_FOUND, err.to_string())
+            }
             StorageError::Model(err) => err.into(),
             _ => {
                 eprintln!("GooseDesk storage error: {err}");

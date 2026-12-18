@@ -16,6 +16,7 @@ mod titlebar;
 mod tree_export;
 mod update_control;
 mod workspace_nav;
+mod workspace_transfer;
 use icons::Icon;
 use leptos::prelude::*;
 use locale::{Lang, Word as W, kind, status, text};
@@ -51,6 +52,7 @@ struct App {
     side: RwSignal<bool>,
     finder: RwSignal<bool>,
     daily_open: RwSignal<bool>,
+    transfer_open: RwSignal<bool>,
     finder_query: RwSignal<String>,
     finder_active: RwSignal<usize>,
     branch_scope: RwSignal<bool>,
@@ -102,6 +104,7 @@ impl App {
             side: RwSignal::new(false),
             finder: RwSignal::new(false),
             daily_open: RwSignal::new(false),
+            transfer_open: RwSignal::new(false),
             finder_query: RwSignal::new(String::new()),
             finder_active: RwSignal::new(0),
             branch_scope: RwSignal::new(false),
@@ -231,12 +234,24 @@ impl App {
         select: Option<(String, String, String)>,
         return_focus: Option<String>,
     ) {
+        self.save_with_layout(workspace, select, return_focus, None);
+    }
+    fn save_with_layout(
+        self,
+        workspace: Workspace,
+        select: Option<(String, String, String)>,
+        return_focus: Option<String>,
+        placement: Option<canvas::InitialCardPlacement>,
+    ) {
         if !self.begin() {
             return;
         }
         spawn_local(async move {
             match api::save(workspace).await {
                 Ok(saved) => {
+                    if let Some(placement) = placement {
+                        placement.store();
+                    }
                     let quick_child = self.dialog.get_untracked() == Some(Dialog::QuickChild);
                     if quick_child {
                         let parent = self.node.get_untracked();
@@ -592,6 +607,7 @@ impl App {
 #[component]
 fn Desk() -> impl IntoView {
     let a = App::new();
+    let transfer = workspace_transfer::Transfer::new(a);
     a.choose_lang(a.lang.get_untracked());
     a.load();
     let _search_shortcut =
@@ -602,6 +618,7 @@ fn Desk() -> impl IntoView {
                 && a.canvas_dialog.get_untracked().is_none()
                 && a.project_action.get_untracked().is_none()
                 && !a.daily_open.get_untracked()
+                && !a.transfer_open.get_untracked()
                 && web_sys::window()
                     .and_then(|w| w.document())
                     .and_then(|d| {
@@ -626,7 +643,7 @@ fn Desk() -> impl IntoView {
                     disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/></button></div>
                 <project_actions::Rail a/>
                 <button class="rail-new" disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button>
-                <div class="rail-bottom"><update_control::UpdateControl a/><language_picker::LanguagePicker a/></div>
+                <div class="rail-bottom"><workspace_transfer::TransferTrigger transfer/><update_control::UpdateControl a/><language_picker::LanguagePicker a/></div>
             </aside>
             <main class="body">
                 <titlebar::Titlebar a/>
@@ -651,6 +668,7 @@ fn Desk() -> impl IntoView {
             <Show when=move||a.canvas_dialog.get().is_some()><canvas::ActionDialog a/></Show>
             <Show when=move||a.project_action.get().is_some()><project_actions::ActionDialog a/></Show>
             <Show when=move||a.finder.get()><workspace_nav::Finder a/></Show>
+            <workspace_transfer::TransferDialog transfer/>
         </div>
     }
 }

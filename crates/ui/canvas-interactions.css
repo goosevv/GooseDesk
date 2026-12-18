@@ -23,8 +23,16 @@
 .desk{--frozen:#2e5d9c}
 .desk[data-theme=dark]{--frozen:#a6c7ff}
 .desk [data-status=frozen]{color:var(--frozen)}
-.canvas-menu .node-status-options{display:grid;gap:3px;padding:0 0 5px;border-bottom:1px solid var(--line)}
-.node-status-options-heading{font-size:11px;color:var(--muted);padding:4px 8px 0;line-height:1.25}
+.canvas-menu .node-status-trigger{border:1px solid var(--line);gap:7px;white-space:nowrap}
+.node-status-trigger .node-status-label{color:var(--ink);margin-right:auto}
+.node-status-trigger>span[data-status]{min-width:0}
+.node-status-trigger>.ico{width:14px;height:14px;color:var(--muted)}
+.node-status-trigger[aria-expanded=true]{background:var(--selected);border-color:var(--active-border,var(--edge))}
+.node-status-trigger[aria-expanded=true]>.ico{transform:rotate(90deg)}
+.node-status-popup:not([hidden]){display:grid;gap:2px;margin:0 1px 4px;padding:3px;
+  border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.node-status-popup[hidden]{display:none}
+.node-context-menu button:focus-visible{outline-offset:-2px}
 .canvas-menu .node-status-option{justify-content:space-between;min-height:32px}
 .canvas-menu .node-status-option[aria-checked=true]{background:var(--panel);font-weight:600}
 .canvas-menu .node-status-option:is(:hover,:focus-visible){background:var(--selected)}

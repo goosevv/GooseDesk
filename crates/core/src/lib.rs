@@ -1,5 +1,6 @@
 //! GooseDesk's persisted tree model and its validation rules.
 pub mod repository_url;
+pub mod transfer;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};

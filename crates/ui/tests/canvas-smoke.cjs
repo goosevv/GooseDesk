@@ -143,8 +143,8 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
        assert.ok(exported.ok());assert.ok(!(await exported.text()).includes('Настоящий комментарий для QA'));
     }
     await tv.focus(); await page.keyboard.press('Shift+F10');
-    await menu.waitFor(); await page.waitForFunction(()=>document.activeElement.getAttribute('aria-checked')==='true');
-    await page.keyboard.press('End'); await page.keyboard.press('ArrowUp'); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-1');
+    await menu.waitFor(); await page.waitForFunction(()=>document.activeElement.id==='node-menu-status-trigger');
+    await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-1');
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.activeElement.name==='notes');
     await page.locator('textarea[name=notes]').fill('Заметка отдельно');
