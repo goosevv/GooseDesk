@@ -1,0 +1,86 @@
+name: Publish GooseDesk 0.6.13 for macOS and Linux
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: goosedesk-release-0613-desktop
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'goosevv/GooseDesk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: goosevv/GooseDesk
+      SOURCE: c74fe64b8ab538b4db17dad280fef4ef77e9eb0a
+      TAG: v0.6.13-macos-linux
+    steps:
+      - name: Confirm both native workflow conclusions and source commit
+        run: |
+          set -euo pipefail
+          for run in 50317848372 50317442121; do
+            gh api "repos/$GH_REPO/actions/runs/$run" |
+              jq -e --arg sha "$SOURCE" '.event=="workflow_dispatch" and .head_sha==$sha and .conclusion=="success"'
+          done
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.6.13"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: GooseDesk-macOS-universal-preview
+          github-token: ${{ github.token }}
+          run-id: 50317848372
+          path: packages/macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: GooseDesk-Linux-amd64-preview
+          github-token: ${{ github.token }}
+          run-id: 50317442121
+          path: packages/linux
+      - name: Verify both payloads and build immutable public file names
+        run: |
+          set -euo pipefail
+          mkdir release
+          verify() {
+            local dir="$1" old="$2" new="$3" checksum announced actual
+            test -f "$dir/$old" && test -f "$dir/$old.sha256"
+            test "$(find "$dir" -type f | wc -l)" -eq 2
+            checksum="$(cat "$dir/$old.sha256")"
+            read -r announced name <<< "$checksum"
+            [[ "$announced" =~ ^[a-f0-9]{64}$ && "$name" == "$old" && "$checksum" != *$'\n'* ]]
+            actual="$(sha256sum "$dir/$old" | cut -d' ' -f1)"
+            test "$actual" = "$announced"
+            cp "$dir/$old" "release/$new"
+            printf '%s  %s\n' "$actual" "$new" > "release/$new.sha256"
+          }
+          verify packages/macos GooseDesk-0.6.13-macos-universal-preview.zip GooseDesk-0.6.13-macos-universal.zip
+          verify packages/linux GooseDesk-0.6.13-linux-amd64-preview.deb GooseDesk-0.6.13-linux-amd64.deb
+      - name: Publish the separate macOS and Linux release without changing Windows Latest
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo 'The named release already exists; do not overwrite published assets.' >&2
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          ## macOS 13 or later
+
+          Download the universal ZIP for Apple silicon and Intel. Extract and open `GooseDesk.app`. The app is ad-hoc signed, not signed with Apple Developer ID or notarized.
+
+          ## Linux
+
+          Download the amd64 `.deb`, tested on Ubuntu 24.04 x64, and install it with your package manager. Other distributions are not covered by this release's native tests.
+
+          ## What is included
+
+          Map connections now use animated yellow dashes for planned cards, animated green dashes for work in progress, solid green for done, and solid blue for frozen. PNG exports keep the colors and dash patterns. Project counts are no longer shown in sidebar rows; drag handles remain. In-app updating is Windows-only. SHA-256 checksums are included below.
+          EOF
+          gh release create "$TAG" release/* --target "$SOURCE" --title 'GooseDesk 0.6.13 for macOS and Linux' --notes-file notes.md --latest=false
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.6.13"'
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > published.json
+          jq -e '.draft==false and .prerelease==false and (.assets|length)==4' published.json
+          for file in release/*; do
+            actual="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg asset "$(basename "$file")" --arg digest "$actual" '.assets|any(.name==$asset and .digest==$digest)' published.json
+          done
