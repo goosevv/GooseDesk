@@ -12,10 +12,10 @@ To regression-test migration with an old and new native Linux server CLI binary 
 For the native Windows release, build the Tauri binary from `apps/desktop/`, then package from the repo root:
 
 ```sh
-./scripts/package-native.sh 0.2.0 path/to/goosedesk.exe
-./scripts/installer/build.sh 0.2.0 release/GooseDesk-native
+./scripts/package-native.sh X.Y.Z path/to/goosedesk.exe
+./scripts/installer/build.sh X.Y.Z release/GooseDesk-native
 ```
 
 If the executable uses the GNU target, pass the matching x64 `WebView2Loader.dll` as a fourth argument after `crates/ui/dist`. The MSVC target links the loader statically. The runtime itself is not distributed in either bundle. `package-portable.sh` is retained for assembling the legacy browser/console build only.
 
-See the [installer recipe](installer/README.md) for NSIS requirements and the Windows install/update/uninstall checklist. An installer and portable ZIP are distribution artifacts, not source files, and should be attached only to the private release.
+See the [installer recipe](installer/README.md) for NSIS requirements and the Windows install/update/uninstall checklist. The separate public downloads channel carries the Windows installer and its signed update metadata only. Keep the source repository, any portable ZIP, local databases, and the signing key private.
