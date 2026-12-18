@@ -241,22 +241,7 @@ async fn export(State(state): State<App>, Query(args): Query<Export>) -> Result<
         }
         Format::Changes => {
             let current = ws.tree(&args.project_id, &args.tree_id)?.1;
-            if let Some(root) = root {
-                let scoped = current.detached_branch(root)?;
-                let prior = baseline
-                    .as_ref()
-                    .and_then(|tree| tree.detached_branch(root).ok());
-                // Baseline saved before this branch existed. Compare to an empty branch
-                // rather than exporting a different branch or declining to show additions.
-                let empty = goosedesk_core::Tree {
-                    nodes: vec![],
-                    ..scoped.clone()
-                };
-                let prior = prior.as_ref().or_else(|| baseline.as_ref().map(|_| &empty));
-                goosedesk_exchange::changes_markdown(prior, &scoped)
-            } else {
-                goosedesk_exchange::changes_markdown(baseline.as_ref(), current)
-            }
+            goosedesk_exchange::changes_markdown_scope(baseline.as_ref(), current, root)?
         }
     })
 }

@@ -1,12 +1,13 @@
 [package]
 name = "goosedesk-ui"
-version = "0.6.9"
+version = "0.6.10"
 edition = "2024"
 publish = false
 
 [workspace]
 
 [dependencies]
+goosedesk-core = { path = "../core" }
 gloo-net = "0.6"
 leptos = { version = "0.8", features = ["csr"] }
 serde = { version = "1", features = ["derive"] }

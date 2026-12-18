@@ -10,6 +10,7 @@ mod locale;
 mod model;
 mod node_menu;
 mod project_actions;
+mod project_links;
 mod search;
 mod titlebar;
 mod tree_export;
@@ -459,7 +460,8 @@ impl App {
             self.busy.set(false);
             return;
         }
-        let expected = if apply {
+        // Refreshing an open preview must not retarget it to an inspected card.
+        let expected = if self.preview.with_untracked(Option::is_some) {
             self.preview_scope.get_untracked()
         } else {
             self.selected_scope()
@@ -676,7 +678,7 @@ fn trap_tab(event: web_sys::KeyboardEvent) {
         return;
     };
     let Ok(focusables) = modal.query_selector_all(
-        "button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)",
+        r#"button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]:not([tabindex="-1"])"#,
     ) else {
         return;
     };

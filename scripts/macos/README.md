@@ -1,4 +1,4 @@
-# Native GooseDesk for macOS (engineering preview)
+# Native GooseDesk for macOS
 
 The Rust desktop shell opens the map in a native WKWebView with standard Mac window controls. The local server and window share a process; closing the window or quitting ends both. Data stays in `~/Library/Application Support/GooseDesk/workspace.sqlite` (an existing legacy `.sqlite3` file is reused). The shell serves the packaged UI on loopback port 4320; if another app occupies it, GooseDesk stops instead of connecting to it.
 
@@ -20,6 +20,6 @@ python3 scripts/macos/smoke-preview.py release/GooseDesk-<version>-macos-univers
 
 Replace `<version>` with the built version. The ZIP contains `GooseDesk.app`, a universal binary with an arm64 and an x86_64 slice. The build target is macOS 13 or later. The manual **macOS native preview** workflow builds on an Apple Silicon Mac, checks that the shipped app renders its WASM interface and preserves its SQLite database across restarts, then repeats the launch check on an Intel Mac. Inspect both jobs, not just artifact availability.
 
-This preview uses ad-hoc signing only: it is not signed with an Apple Developer ID and is not notarized. It is not a stable download or a Windows updater asset. For general distribution, separately authorize Developer ID signing, notarization and a clean-Mac Gatekeeper check. Do not disable Gatekeeper to run a CI build.
+This macOS build uses ad-hoc signing only: it is not signed with an Apple Developer ID and is not notarized. It is not a Windows updater asset. For general distribution, separately authorize Developer ID signing, notarization and a clean-Mac Gatekeeper check. Do not disable Gatekeeper to run a CI build.
 
-The Windows native updater and automatic Codex/Claude handoff are not included in this first Mac preview; ordinary manual AI prompt export remains available.
+The Windows native updater and automatic Codex/Claude handoff are not available in the macOS app; ordinary manual AI prompt export remains available.

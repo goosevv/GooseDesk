@@ -142,6 +142,31 @@ impl App {
         let id = self.node.get_untracked();
         (self.branch_scope.get_untracked() && !id.is_empty()).then_some(id)
     }
+    fn displayed_patch_scope(self) -> Option<String> {
+        // Map selection can move independently of the scope fenced at preview time.
+        if self.preview.with(Option::is_some) {
+            return self.preview_scope.get();
+        }
+        self.branch_scope
+            .get()
+            .then(|| self.node.get())
+            .filter(|id| !id.is_empty())
+    }
+    fn scope_title(self, id: &str) -> String {
+        let (p, t) = (self.project.get(), self.tree.get());
+        // A patch may rename the branch. Identify it by its saved name, not
+        // by a prospective title that only exists in the preview.
+        self.ws
+            .with(|ws| {
+                ws.as_ref()?
+                    .tree(&p, &t)?
+                    .nodes
+                    .iter()
+                    .find(|n| n.id == id)
+                    .map(|n| n.title.clone())
+            })
+            .unwrap_or_else(|| id.to_owned())
+    }
     pub(super) fn clear_preview(self) {
         // Typing in an unpreviewed draft must not rebuild the whole graph on every input.
         if self.preview.with_untracked(Option::is_some) {
@@ -301,19 +326,28 @@ pub fn Finder(a: App) -> impl IntoView {
 }
 #[component]
 pub fn ScopeSelector(a: App) -> impl IntoView {
-    view! { <label class="field scope-field">{move||a.s(W::Scope)}
-        <select aria-label=move||a.s(W::Scope) prop:value=move||if a.branch_scope.get()&&!a.node.get().is_empty(){"branch"}else{"whole"}
-            disabled=move||a.busy.get()||a.preview.with(|p|p.is_some())
+    let previewing = move || a.preview.with(Option::is_some);
+    let label = move || {
+        a.s(if previewing() {
+            W::PreviewScope
+        } else {
+            W::Scope
+        })
+    };
+    let scoped = move || a.displayed_patch_scope().is_some();
+    view! { <label class="field scope-field">{label}
+        <select aria-label=label prop:value=move||if scoped(){"branch"}else{"whole"}
+            aria-describedby=move||scoped().then_some("ai-scope-title")
+            disabled=move||a.busy.get()||previewing()
             on:change=move|e|a.set_scope(event_target_value(&e)=="branch")>
             <option value="whole">{move||a.s(W::Whole)}</option>
-            <option value="branch" disabled=move||a.node.get().is_empty()>{move||a.s(W::Branch)}</option>
+            <option value="branch" disabled=move||!previewing()&&a.node.get().is_empty()>
+                {move||a.s(if previewing(){W::PreviewBranch}else{W::Branch})}
+            </option>
         </select>
-        {move|| {
-            if !a.branch_scope.get() {return None;}
-            let id=a.node.get();
-            a.tree_view().and_then(|t|t.nodes.into_iter().find(|n|n.id==id))
-                .map(|n|view!{<small class="quiet scope-title">{n.title}</small>})
-        }}
+        {move|| a.displayed_patch_scope().map(|id|view!{
+            <small class="quiet scope-title" id="ai-scope-title">{a.scope_title(&id)}</small>
+        })}
     </label> }
 }
 #[component]
@@ -342,7 +376,16 @@ pub fn CheckpointList(a: App) -> impl IntoView {
             }).collect_view().into_any()
         }}
         <Show when=move||a.checkpoint.get().is_some()>
-            <button class="primary" disabled=move||a.busy.get() on:click=move|_|a.apply_checkpoint()><Icon name="undo-2"/>{move||a.s(W::Restore)}</button>
+            {move||{
+                let (id,_)=a.checkpoint.get()?;
+                let (branch,title)=a.checkpoints.with(|items|items.iter().find(|item|item.id==id)
+                    .map(|item|(item.node_id.is_some(),item.title.clone())))?;
+                Some(view!{<p class="quiet checkpoint-target" id="checkpoint-restore-scope">
+                    {move||a.s(W::RestoreScope)}": "{move||a.s(if branch{W::CheckpointBranch}else{W::Whole})}
+                    " · "{title}
+                </p>})
+            }}
+            <button class="primary" aria-describedby="checkpoint-restore-scope" disabled=move||a.busy.get() on:click=move|_|a.apply_checkpoint()><Icon name="undo-2"/>{move||a.s(W::Restore)}</button>
             {move||a.preview.get().map(|v|{
                 let changes=match a.lang.get() {Lang::En if !v.changes_en.is_empty()=>v.changes_en, Lang::Uk if !v.changes_uk.is_empty()=>v.changes_uk, _=>v.changes};
                 view!{<ul class="changes">{changes.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}

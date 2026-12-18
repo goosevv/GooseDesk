@@ -537,6 +537,44 @@ pub fn markdown_scope(
     Ok(md)
 }
 
+/// A branch change report is bounded by the branch's *current* membership.
+/// The historical snapshot is not itself permission to disclose a card that
+/// is no longer in scope, including its previous title, notes or parent id.
+pub fn changes_markdown_scope(
+    before: Option<&Tree>,
+    now: &Tree,
+    root: Option<&str>,
+) -> Result<String, ModelError> {
+    let Some(root) = root else {
+        return Ok(changes_markdown(before, now));
+    };
+    let current = now.detached_branch(root)?;
+    let current_ids: HashSet<_> = current.nodes.iter().map(|n| n.id.as_str()).collect();
+    let prior = before.map(|snapshot| {
+        // The baseline may predate this branch. Compare with an empty branch
+        // in that case; never look up a different branch.
+        let mut prior = snapshot.detached_branch(root).unwrap_or_else(|_| Tree {
+            id: current.id.clone(),
+            title: current.title.clone(),
+            nodes: Vec::new(),
+        });
+        prior
+            .nodes
+            .retain(|node| current_ids.contains(node.id.as_str()));
+        for node in &mut prior.nodes {
+            if node
+                .parent_id
+                .as_deref()
+                .is_some_and(|id| !current_ids.contains(id))
+            {
+                node.parent_id = None;
+            }
+        }
+        prior
+    });
+    Ok(changes_markdown(prior.as_ref(), &current))
+}
+
 pub fn changes_markdown(before: Option<&Tree>, now: &Tree) -> String {
     let Some(before) = before else {
         return "# Изменения\n\nТочка отсчёта ещё не сохранена.\n".into();
@@ -761,6 +799,82 @@ mod tests {
                 .unwrap()
                 .parent_id,
             None
+        );
+    }
+
+    #[test]
+    fn branch_changes_only_include_nodes_still_in_current_scope() {
+        let mut historical = Workspace::demo().projects.remove(0).trees.remove(0);
+        let exemplar = historical.nodes[1].clone();
+        for (id, parent, name, notes, next) in [
+            (
+                "outside-old-id",
+                "demo-landing",
+                "OUTSIDE_OLD_TITLE",
+                "OUTSIDE_OLD_NOTES",
+                "OUTSIDE_NEXT",
+            ),
+            (
+                "remains-id",
+                "outside-old-id",
+                "Visible card",
+                "Visible old note",
+                "Visible old step",
+            ),
+        ] {
+            historical.nodes.push(Node {
+                id: id.into(),
+                parent_id: Some(parent.into()),
+                title: name.into(),
+                notes: notes.into(),
+                next_step: next.into(),
+                ..exemplar.clone()
+            });
+        }
+        let mut current = historical.clone();
+        current
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == "outside-old-id")
+            .unwrap()
+            .parent_id = Some("demo-photos".into());
+        let remains = current
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == "remains-id")
+            .unwrap();
+        remains.parent_id = Some("demo-landing".into());
+        remains.notes = "Visible new note".into();
+
+        let report =
+            changes_markdown_scope(Some(&historical), &current, Some("demo-landing")).unwrap();
+        for hidden in [
+            "outside-old-id",
+            "OUTSIDE_OLD_TITLE",
+            "OUTSIDE_OLD_NOTES",
+            "OUTSIDE_NEXT",
+            "demo-photos",
+            "demo-launch-root",
+        ] {
+            assert!(!report.contains(hidden), "off-scope field: {hidden}");
+        }
+        for shown in [
+            "remains-id",
+            "Visible card",
+            "Visible old note",
+            "Visible new note",
+        ] {
+            assert!(report.contains(shown), "missing allowed field: {shown}");
+        }
+        assert!(
+            changes_markdown_scope(Some(&historical), &current, None)
+                .unwrap()
+                .contains("OUTSIDE_OLD_NOTES")
+        );
+        assert!(
+            changes_markdown_scope(None, &current, Some("demo-landing"))
+                .unwrap()
+                .contains("Точка отсчёта ещё не сохранена")
         );
     }
 

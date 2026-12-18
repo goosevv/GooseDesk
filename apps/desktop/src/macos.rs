@@ -41,8 +41,8 @@ pub fn error_dialog(message: &str) {
         .status();
 }
 
-fn open_releases() {
-    let _ = Command::new("/usr/bin/open").arg(nav::RELEASES).spawn();
+fn open_external(page: &str) {
+    let _ = Command::new("/usr/bin/open").arg(page).spawn();
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -80,11 +80,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 .disable_drag_drop_handler()
                 .on_permission_request(|_, _| PermissionResponse::Deny)
                 .on_navigation(move |url| {
-                    if nav::is_release(url) { open_releases(); return false; }
+                    if nav::is_release(url) { open_external(nav::RELEASES); return false; }
                     nav::nav(url, &allowed)
                 })
                 .on_new_window(|url, _| {
-                    if nav::is_release(&url) { open_releases(); }
+                    if nav::is_release(&url) || nav::is_github_repository(&url) { open_external(url.as_str()); }
                     NewWindowResponse::Deny
                 })
                 .on_download(move |_, event| match event {

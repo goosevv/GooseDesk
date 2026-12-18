@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GooseDesk · Project folder</title>
+  <link rel="stylesheet" href="codex.css">
+  <link rel="stylesheet" href="project-folder-settings.css">
+  <link rel="stylesheet" href="popup-caption.css">
+  <script defer src="project-folder-settings.js"></script>
+  <script defer src="popup-caption.js"></script>
+</head>
+<body>
+  <div id="popup-caption" data-caption-context="Project folder" hidden></div>
+  <main>
+    <header><span class="eyebrow">GooseDesk</span><h1 data-word="heading">Local project folder</h1><p id="project-title"></p></header>
+    <p id="load-note" role="status">Loading…</p>
+    <p id="error" role="alert" hidden></p>
+    <section id="project-folder-form" hidden>
+      <p class="muted" data-word="guide"></p>
+      <div class="folder-location">
+        <label for="folder-path" data-word="folder"></label>
+        <output id="folder-path">—</output>
+        <p class="muted" id="folder-status" role="status"></p>
+      </div>
+      <div class="review-actions">
+        <button id="choose-folder" class="primary" type="button"></button>
+        <button id="recheck-folder" type="button" data-word="recheck"></button>
+        <button id="unlink-folder" type="button" data-word="unlink"></button>
+      </div>
+    </section>
+    <dialog id="unlink-approval" aria-labelledby="unlink-title">
+      <h2 id="unlink-title" data-word="unlinkTitle"></h2>
+      <p class="muted" data-word="unlinkNote"></p>
+      <div class="actions">
+        <button type="button" data-word="cancel" id="cancel-unlink" autofocus></button>
+        <button type="button" data-word="unlink" id="confirm-unlink" class="primary"></button>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

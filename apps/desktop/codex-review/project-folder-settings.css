@@ -1,0 +1,8 @@
+html{overflow-wrap:anywhere}
+main{padding-top:20px}
+#project-title{color:var(--muted);font-size:.93rem}
+.folder-location{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:12px;margin:16px 0}
+#folder-status{margin-bottom:0}
+#folder-status[data-kind="changed"]{color:var(--danger)}
+#folder-status[data-kind="git"]{color:var(--accent)}
+.review-actions button:not(:disabled):hover{border-color:var(--focus)}

@@ -1,0 +1,7 @@
+{
+  "identifier": "project-folder-settings",
+  "description": "Only the bundled project-folder settings may view the existing path, request the native folder picker, or unlink a project. Paths do not reach the loopback map.",
+  "local": true,
+  "webviews": ["project-folder-settings"],
+  "permissions": ["allow-codex-popup-caption", "allow-project-folder-settings", "allow-project-folder-pick", "allow-project-folder-clear"]
+}

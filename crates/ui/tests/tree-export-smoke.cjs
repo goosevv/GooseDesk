@@ -85,7 +85,7 @@ async function decoded(page, dl){
           await preview.focus();await page.keyboard.press('ArrowRight');await page.keyboard.press('Shift+ArrowDown');
           assert.equal(await page.locator('[data-export-format=crop-download]').isEnabled(),true);
           await page.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
-          assert.equal(await trigger.evaluate(el=>document.activeElement===el),true);
+          await page.waitForFunction(()=>document.activeElement?.classList.contains('tree-export-trigger'));
         }
         assert.deepEqual(errors,[]);
       } finally {await page.close();}

@@ -1,11 +1,11 @@
-# Native GooseDesk for Linux (engineering preview)
+# Native GooseDesk for Linux
 
-The Ubuntu 24.04 x86-64 preview uses a native GTK window and WebKitGTK 4.1.
+The Ubuntu 24.04 x86-64 build uses a native GTK window and WebKitGTK 4.1.
 GooseDesk runs the local Rust API in the same process; a browser and login are
 not required. The application stores work locally at
 `${XDG_DATA_HOME:-$HOME/.local/share}/GooseDesk/workspace.sqlite`.
 Removing the package doesn't remove this user data. Native provider handoff and
-automatic updating are not part of the Linux preview; manual AI prompt export
+automatic updating are not available in the Linux app; manual AI prompt export
 is available.
 
 ## Package
@@ -18,7 +18,7 @@ manager. Use the package manager if runtime libraries are missing rather than
 manually copying system libraries. The package adds GooseDesk to the desktop
 application menu, and `goosedesk` is also a terminal command.
 
-The preview is not a signed apt repository and is not a Windows updater asset.
+The package is not distributed through a signed apt repository and is not a Windows updater asset.
 Ubuntu 24.04 x86-64 is the compatibility baseline; other distributions,
 architectures and desktop setups aren't covered by this CI check.
 

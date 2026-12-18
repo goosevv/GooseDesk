@@ -24,3 +24,10 @@
 .desk .search.search-trigger{margin-top:17px}
 @media(min-width:651px){.desk.sidebar-hidden .appbar-wordmark{display:block}}
 @media(max-width:650px){.desk:not(.sidebar-hidden) .appbar-wordmark{display:block}}
+
+.project-links-dialog .project-action-target{margin-bottom:14px}
+.project-links-dialog .project-link-help{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.project-repo-open{margin-top:10px;color:var(--accent);text-decoration:none}
+.project-folder-settings{margin:16px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.project-folder-settings h3{margin:0 0 5px;font-size:14px;font-weight:600}
+.project-folder-settings .secondary{margin-top:9px}

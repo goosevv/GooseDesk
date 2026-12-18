@@ -139,8 +139,10 @@ async function listening(){
     await page.getByLabel("Вставьте JSON, который вернул ИИ").fill(JSON.stringify(scoped));
     await page.getByRole("button",{name:"Предпросмотр",exact:true}).click();
     await page.locator(".node.affected").filter({hasText:"Scoped QA"}).waitFor();
-    assert.equal(await scope.isDisabled(),true);
+    const previewScope=page.getByRole("combobox",{name:"Область предпросмотра",exact:true});
+    assert.equal(await previewScope.isDisabled(),true);
     await page.locator(".node").filter({hasText:"Подобрать изображения"}).click();
+    assert.equal(await page.locator("#ai-scope-title").textContent(),"Собрать лендинг");
     await page.getByRole("button",{name:"Применить",exact:true}).click();
     await page.getByText("Правки применены",{exact:true}).waitFor();
     assert.equal((await W()).projects[0].trees[0].nodes.find(x=>x.id==="qa-landing-mobile").status,"done");

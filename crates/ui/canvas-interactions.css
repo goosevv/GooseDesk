@@ -45,3 +45,13 @@
    and accessible name still expose the complete text. */
 .canvas-map .node{grid-template-columns:minmax(0,1fr)}
 .canvas-map .node strong,.canvas-map .node strong>span{min-width:0}
+
+.canvas-reparent-handle{position:absolute;z-index:2;display:grid;place-items:center;width:24px;height:24px;padding:0;border:1px solid var(--line);border-radius:50%;color:var(--muted);background:var(--card);touch-action:none;cursor:grab;user-select:none}
+.canvas-reparent-handle .ico{width:12px;height:12px;pointer-events:none}
+.canvas-reparent-handle:is(:focus-visible,:hover,:active){color:var(--accent);border-color:var(--accent);background:var(--selected)}
+.canvas-reparent-handle:active{cursor:grabbing}
+.canvas-reparent-handle:disabled{visibility:hidden}
+.canvas-map .node.parent-link-target{outline:2px solid var(--accent);outline-offset:2px;background:var(--selected)}
+.canvas-map .node.parent-link-blocked{outline:1px dashed var(--danger);outline-offset:2px}
+.parent-link-preview{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:4 4;opacity:.8;vector-effect:non-scaling-stroke;pointer-events:none}
+.parent-link-preview.valid{stroke-width:2.3;opacity:1}

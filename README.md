@@ -17,7 +17,9 @@
 
 **Version note:** Claude Code handoff, PNG export and right-clicking empty map space to add a card require **0.6.9 or later**.
 
-**macOS preview (13+).** The native preview targets Apple silicon and Intel. It has the local map and manual AI export, but not the Windows AI app integrations or in-app updater. It is not Developer ID signed or notarized. [Download the checked universal preview](https://github.com/goosevv/GooseDesk/actions/runs/50298144519#artifacts) from GitHub Actions, or [build it from source](scripts/macos/README.md). GitHub Actions artifacts expire.
+**macOS (13+).** The native app supports Apple silicon and Intel. It has the local map and manual AI export, but not the Windows AI app integrations or in-app updater. It is not Developer ID signed or notarized. [Download the checked universal build](https://github.com/goosevv/GooseDesk/actions/runs/50298144519#artifacts) from GitHub Actions, or [build it from source](scripts/macos/README.md). GitHub Actions artifacts expire.
+
+**Linux (Ubuntu 24.04 x64).** The desktop map and manual AI export run in a native WebKitGTK window. [Build the `.deb` from source](scripts/linux/README.md). Windows-style in-app updates and AI app handoff are not available on Linux.
 
 **Updates.** Choose **Check for updates** in the app. GooseDesk checks the signed release information and only downloads and installs an update after you confirm. It keeps the install location and your projects. Versions 0.1–0.2 require one manual update; [older release channels and upgrade notes](scripts/README.md) are documented separately.
 
@@ -35,7 +37,7 @@
 | On the map | What you can do |
 | :--- | :--- |
 | **Structure a project** | Start a tree for a goal. Give it branches for milestones, ideas or tasks, then use **Add subtask** to add the next level. Right-click empty map space to create a top-level node. Right-click projects in the sidebar to rename or delete them. Deleting a project does not delete files on disk. |
-| **Arrange the work** | Drag a card without changing its parent. If the spot is occupied, the card lands nearby. Drag empty space to pan; scroll to zoom around the pointer. |
+| **Arrange the work** | Drag a card to change its position. Drag its connection handle onto another card to change its parent. If a spot is occupied, the card lands nearby. Drag empty space to pan; scroll to zoom around the pointer. |
 | **Keep the details close** | Add notes or a comment from a card’s menu. Change its status among **Planned**, **In progress**, **Done** and **Frozen**. Open the cross-project **In progress** view to find a task and jump back to its branch. |
 | **Export the map** | Choose **Export tree** to download Markdown, the full PNG, or a PNG of a rectangular area. The full image includes collapsed branches and is independent of zoom. |
 | **Find a branch** | Press **Ctrl+K** to search projects, trees and cards. Selecting a result reveals its branch, even when its parents are collapsed. |
@@ -53,6 +55,8 @@ You don’t need an AI account to use GooseDesk. The map and workspace data are 
 3. Choose **Apply** only when the changes look right. GooseDesk makes a restore point. To export changes since a milestone, set a baseline under **Entire tree** and copy the report later. Comments are excluded from exports.
 
 ### Hand off a coding task from a card
+
+To save project links, right-click a project in the sidebar and select **Project links**. The GitHub URL and the local folder are optional and independent. The link opens in your browser; it does not clone the repository. Windows can save a local folder. Both bindings stay on the device and are not included in exports.
 
 On Windows, right-click a card and choose a destination. Select the local project folder containing `.git`, not the app’s install folder. For a new folder, run `git init` before choosing it. You don’t need a GitHub repository.
 

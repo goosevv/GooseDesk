@@ -33,6 +33,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Pop-Location
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml
+      - name: Run Windows native unit and disposable folder tests
+        run: cargo test --release --locked --manifest-path apps/desktop/Cargo.toml
       - name: Build temporary per-user installer from this checkout
         run: |
           $ErrorActionPreference='Stop'

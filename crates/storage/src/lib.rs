@@ -1,8 +1,12 @@
 //! SQLite persistence. Mutations and their one-level undo snapshot are atomic.
-use goosedesk_core::{ModelError, Tree, Workspace};
+use goosedesk_core::{ModelError, Node, Tree, Workspace};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
-use std::{collections::HashSet, path::Path, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    time::Duration,
+};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -47,6 +51,7 @@ struct SavedCheckpoint {
     tree_id: String,
     node_id: Option<String>,
     tree: Tree,
+    sibling_order: Option<Vec<String>>,
 }
 
 impl Store {
@@ -91,6 +96,15 @@ impl Store {
             CREATE TABLE IF NOT EXISTS migration_flags (name TEXT PRIMARY KEY);
             PRAGMA user_version = 2;",
         )?;
+        // An additive schema-2 extension: prior versions only read/write named
+        // columns and can keep using this database. Their new rows have NULL here.
+        if tx.execute(
+            "INSERT OR IGNORE INTO migration_flags(name) VALUES('checkpoint-sibling-order')",
+            [],
+        )? != 0
+        {
+            tx.execute("ALTER TABLE checkpoints ADD COLUMN sibling_order TEXT", [])?;
+        }
         let initial = if seed_demo {
             Workspace::demo()
         } else {
@@ -154,6 +168,21 @@ impl Store {
         let before = with_revision(&tx, expected)?;
         let (_, tree) = before.tree(project_id, tree_id)?;
         let next = change(before.clone())?;
+        // Keep the checkpoint branch-scoped: anchor IDs only, never unrelated note,
+        // title, comment or other branch contents.
+        let sibling_order = node_id
+            .and_then(|id| tree.nodes.iter().find(|node| node.id == id))
+            .map(|root| {
+                serde_json::to_string(
+                    &tree
+                        .nodes
+                        .iter()
+                        .filter(|node| node.parent_id == root.parent_id)
+                        .map(|node| node.id.as_str())
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .transpose()?;
         let tree = node_id
             .map(|id| tree.attached_branch(id))
             .transpose()?
@@ -162,15 +191,16 @@ impl Store {
             .and_then(|id| tree.nodes.iter().find(|n| n.id == id))
             .map_or(&tree.title, |n| &n.title);
         tx.execute(
-            "INSERT INTO checkpoints(project_id,tree_id,node_id,title,created_at,revision,snapshot)
-            VALUES(?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?5,?6)",
+            "INSERT INTO checkpoints(project_id,tree_id,node_id,title,created_at,revision,snapshot,sibling_order)
+            VALUES(?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?5,?6,?7)",
             params![
                 project_id,
                 tree_id,
                 node_id,
                 title,
                 before.revision,
-                serde_json::to_string(&tree)?
+                serde_json::to_string(&tree)?,
+                sibling_order
             ],
         )?;
         tx.execute("DELETE FROM checkpoints WHERE project_id=?1 AND tree_id=?2 AND id NOT IN (
@@ -437,9 +467,9 @@ fn load_checkpoint(conn: &Connection, id: &str) -> Result<SavedCheckpoint, Stora
         .ok()
         .filter(|n| *n > 0)
         .ok_or(StorageError::CheckpointNotFound)?;
-    let (project_id, tree_id, node_id, data) = conn
+    let (project_id, tree_id, node_id, data, sibling_order) = conn
         .query_row(
-            "SELECT project_id,tree_id,node_id,snapshot FROM checkpoints WHERE id=?1",
+            "SELECT project_id,tree_id,node_id,snapshot,sibling_order FROM checkpoints WHERE id=?1",
             [id],
             |row| {
                 Ok((
@@ -447,6 +477,7 @@ fn load_checkpoint(conn: &Connection, id: &str) -> Result<SavedCheckpoint, Stora
                     row.get(1)?,
                     row.get(2)?,
                     row.get::<_, String>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )
@@ -457,6 +488,10 @@ fn load_checkpoint(conn: &Connection, id: &str) -> Result<SavedCheckpoint, Stora
         tree_id,
         node_id,
         tree: serde_json::from_str(&data)?,
+        sibling_order: sibling_order
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?,
     })
 }
 
@@ -486,23 +521,13 @@ fn restore_snapshot(mut ws: Workspace, saved: &SavedCheckpoint) -> Result<Worksp
         {
             return Err(StorageError::CheckpointAttachment);
         }
-        let last = tree.nodes.iter().rposition(|n| remove.contains(&n.id));
-        let mut restored = saved.tree.nodes.iter().cloned();
-        let mut merged = Vec::with_capacity(tree.nodes.len() + saved.tree.nodes.len());
-        for (index, node) in std::mem::take(&mut tree.nodes).into_iter().enumerate() {
-            if remove.contains(&node.id) {
-                if let Some(next) = restored.next() {
-                    merged.push(next);
-                }
-                if Some(index) == last {
-                    merged.extend(&mut restored);
-                }
-            } else {
-                merged.push(node);
-            }
-        }
-        merged.extend(restored);
-        tree.nodes = merged;
+        tree.nodes = merge_branch(
+            std::mem::take(&mut tree.nodes),
+            &remove,
+            root,
+            &saved.tree.nodes,
+            saved.sibling_order.as_deref(),
+        );
     } else {
         *tree = saved.tree.clone();
     }
@@ -510,6 +535,129 @@ fn restore_snapshot(mut ws: Workspace, saved: &SavedCheckpoint) -> Result<Worksp
     ws.validate()
         .map_err(|_| StorageError::CheckpointAttachment)?;
     Ok(ws)
+}
+
+/// A slot is the number of surviving tree entries preceding the branch root.
+/// Resolve original sibling anchors by ID and only under the original parent.
+fn branch_slot(
+    kept: &[Node],
+    root: &Node,
+    existing_slot: Option<usize>,
+    saved_order: Option<&[String]>,
+) -> usize {
+    let siblings: Vec<_> = kept
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| node.parent_id == root.parent_id)
+        .map(|(i, node)| (node.id.as_str(), i))
+        .collect();
+    let at_ordinal = |n| {
+        siblings
+            .get(n)
+            .map(|(_, i)| *i)
+            .or_else(|| siblings.last().map(|(_, i)| i + 1))
+            .or_else(|| {
+                kept.iter()
+                    .position(|node| root.parent_id.as_deref() == Some(node.id.as_str()))
+                    .map(|i| i + 1)
+            })
+            .unwrap_or(kept.len())
+    };
+    let Some((order, ordinal)) = saved_order.and_then(|order| {
+        order
+            .iter()
+            .position(|id| id == &root.id)
+            .map(|i| (order, i))
+    }) else {
+        // A legacy branch snapshot never stored its old sibling slot.
+        return existing_slot.unwrap_or_else(|| at_ordinal(siblings.len()));
+    };
+    let slots: HashMap<_, _> = siblings.iter().copied().collect();
+    let before = order[..ordinal]
+        .iter()
+        .rev()
+        .enumerate()
+        .find_map(|(distance, id)| slots.get(id.as_str()).map(|i| (distance, i + 1)));
+    let after = order[ordinal + 1..]
+        .iter()
+        .enumerate()
+        .find_map(|(distance, id)| slots.get(id.as_str()).map(|i| (distance, *i)));
+    let (min_slot, max_slot, fallback) = match (before, after) {
+        (Some((_, left)), Some((_, right))) if left <= right => (left, right, right),
+        // The user inverted the old neighbors. Keep their new order, selecting
+        // the historically closer anchor (favor the successor on a tie).
+        (Some((l, left)), Some((r, _))) if l < r => (left, kept.len(), left),
+        (_, Some((_, right))) => (0, right, right),
+        (Some((_, left)), None) => (left, kept.len(), left),
+        (None, None) => return existing_slot.unwrap_or_else(|| at_ordinal(ordinal)),
+    };
+    existing_slot
+        .filter(|slot| (min_slot..=max_slot).contains(slot))
+        .unwrap_or(fallback)
+}
+
+fn merge_branch(
+    nodes: Vec<Node>,
+    remove: &HashSet<String>,
+    root: &Node,
+    saved: &[Node],
+    order: Option<&[String]>,
+) -> Vec<Node> {
+    let mut kept = Vec::with_capacity(nodes.len());
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    let mut current_slot = None;
+    let mut saw_root = false;
+    for node in nodes {
+        if !remove.contains(&node.id) {
+            kept.push(node);
+        } else if node.id == root.id {
+            saw_root = true;
+            if node.parent_id == root.parent_id {
+                current_slot = Some(kept.len());
+            }
+        } else if saw_root {
+            after.push(kept.len());
+        } else {
+            before.push(kept.len());
+        }
+    }
+    let slot = branch_slot(&kept, root, current_slot, order);
+    let mut before = before.into_iter();
+    let mut after = after.into_iter();
+    let mut last_after = slot;
+    let mut root_placed = false;
+    let mut restored = saved
+        .iter()
+        .cloned()
+        .map(|node| {
+            let gap = if node.id == root.id {
+                root_placed = true;
+                slot
+            } else if current_slot != Some(slot) {
+                // A resurrected or reattached branch is inserted as one block.
+                slot
+            } else if root_placed {
+                // Preserve the relative placement of interleaved unchanged branches.
+                if let Some(gap) = after.next() {
+                    last_after = gap;
+                }
+                last_after
+            } else {
+                before.next().unwrap_or(slot)
+            };
+            (gap, node)
+        })
+        .peekable();
+    let mut merged = Vec::with_capacity(kept.len() + saved.len());
+    for (gap, node) in kept.into_iter().enumerate() {
+        while restored.peek().is_some_and(|(pos, _)| *pos == gap) {
+            merged.push(restored.next().expect("peeked gap").1);
+        }
+        merged.push(node);
+    }
+    merged.extend(restored.map(|(_, node)| node));
+    merged
 }
 
 fn transaction(conn: &mut Connection) -> Result<Transaction<'_>, StorageError> {
@@ -770,6 +918,218 @@ mod tests {
         assert_eq!(removed, 0);
         assert!(store.export_data(other_p, other_t).unwrap().1.is_some());
     }
+    fn fixture_node(id: &str, parent: Option<&str>) -> Node {
+        Node {
+            id: id.into(),
+            title: id.into(),
+            parent_id: parent.map(str::to_owned),
+            kind: Default::default(),
+            status: Default::default(),
+            notes: String::new(),
+            next_step: String::new(),
+            comments: Vec::new(),
+        }
+    }
+
+    fn fixture_workspace(sibling_parent: Option<&str>) -> Workspace {
+        let mut nodes = Vec::new();
+        if let Some(parent) = sibling_parent {
+            nodes.push(fixture_node(parent, None));
+        }
+        nodes.extend([
+            fixture_node("a", sibling_parent),
+            fixture_node("b", sibling_parent),
+            fixture_node("b1", Some("b")),
+            fixture_node("c", sibling_parent),
+            fixture_node("b2", Some("b")),
+            fixture_node("d", sibling_parent),
+        ]);
+        if sibling_parent.is_some() {
+            nodes.push(fixture_node("other-parent", None));
+        }
+        Workspace {
+            revision: 0,
+            projects: vec![goosedesk_core::Project {
+                id: "p".into(),
+                title: "P".into(),
+                trees: vec![Tree {
+                    id: "t".into(),
+                    title: "T".into(),
+                    nodes,
+                }],
+            }],
+        }
+    }
+
+    fn siblings<'a>(tree: &'a Tree, parent: Option<&str>) -> Vec<&'a str> {
+        tree.nodes
+            .iter()
+            .filter(|n| n.parent_id.as_deref() == parent)
+            .map(|n| n.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn restores_deleted_middle_branch_at_original_sibling_slot_in_root_and_nested_maps() {
+        for parent in [None, Some("parent")] {
+            let mut store = Store::in_memory(false).unwrap();
+            let initial = store.replace(fixture_workspace(parent)).unwrap();
+            let changed = store
+                .mutate_with_checkpoint(initial.revision, "p", "t", Some("b"), |mut ws| {
+                    let tree = ws.tree_mut("p", "t")?;
+                    let deleted = tree.branch_ids("b")?;
+                    tree.nodes.retain(|node| !deleted.contains(&node.id));
+                    let c = tree.nodes.iter().position(|node| node.id == "c").unwrap();
+                    tree.nodes[c].notes = "an unrelated edit".into();
+                    tree.nodes.insert(c, fixture_node("new-peer", parent));
+                    Ok(ws)
+                })
+                .unwrap();
+            let id = store.checkpoints("p", "t").unwrap()[0].id.clone();
+            let saved = load_checkpoint(&store.0, &id).unwrap();
+            assert_eq!(saved.sibling_order.unwrap(), ["a", "b", "c", "d"]);
+            assert_eq!(
+                saved
+                    .tree
+                    .nodes
+                    .iter()
+                    .map(|n| n.id.as_str())
+                    .collect::<Vec<_>>(),
+                ["b", "b1", "b2"]
+            );
+            let (before, preview, _, _) = store.preview_checkpoint(&id, changed.revision).unwrap();
+            let t = preview.tree("p", "t").unwrap().1;
+            assert_eq!(siblings(t, parent), ["a", "new-peer", "b", "c", "d"]);
+            assert_eq!(siblings(t, Some("b")), ["b1", "b2"]);
+            assert_eq!(
+                t.nodes.iter().find(|n| n.id == "c").unwrap().notes,
+                "an unrelated edit"
+            );
+            assert_eq!(before, *changed.tree("p", "t").unwrap().1);
+            assert_eq!(
+                store.workspace().unwrap(),
+                changed,
+                "preview must have no side effects"
+            );
+            assert!(matches!(
+                store.restore_checkpoint(&id, initial.revision),
+                Err(StorageError::Conflict)
+            ));
+            let restored = store.restore_checkpoint(&id, changed.revision).unwrap();
+            assert_eq!(restored.projects, preview.projects);
+            assert_eq!(restored.revision, changed.revision + 1);
+            assert_eq!(
+                store.undo(restored.revision).unwrap().projects,
+                changed.projects
+            );
+        }
+    }
+
+    #[test]
+    fn restores_reordered_or_reattached_live_branch_without_reordering_its_neighbors() {
+        for move_parent in [false, true] {
+            let mut store = Store::in_memory(false).unwrap();
+            let initial = store.replace(fixture_workspace(Some("parent"))).unwrap();
+            let changed = store
+                .mutate_with_checkpoint(initial.revision, "p", "t", Some("b"), |mut ws| {
+                    let tree = ws.tree_mut("p", "t")?;
+                    let root = tree.nodes.iter().position(|n| n.id == "b").unwrap();
+                    let mut b = tree.nodes.remove(root);
+                    b.title = "new title".into();
+                    if move_parent {
+                        b.parent_id = Some("other-parent".into());
+                    }
+                    tree.nodes.push(b);
+                    let c = tree.nodes.iter_mut().find(|n| n.id == "c").unwrap();
+                    c.parent_id = Some("other-parent".into());
+                    c.title = "c has been renamed and reattached".into();
+                    tree.nodes.push(fixture_node("another-root", None));
+                    Ok(ws)
+                })
+                .unwrap();
+            let id = store.checkpoints("p", "t").unwrap()[0].id.clone();
+            let restored = store.restore_checkpoint(&id, changed.revision).unwrap();
+            let t = restored.tree("p", "t").unwrap().1;
+            assert_eq!(siblings(t, Some("parent")), ["a", "b", "d"]);
+            assert_eq!(siblings(t, Some("other-parent")), ["c"]);
+            assert_eq!(
+                siblings(t, None),
+                ["parent", "other-parent", "another-root"]
+            );
+            assert_eq!(siblings(t, Some("b")), ["b1", "b2"]);
+            assert_eq!(
+                t.nodes.iter().find(|n| n.id == "c").unwrap().title,
+                "c has been renamed and reattached"
+            );
+            assert_eq!(t.nodes.iter().find(|n| n.id == "b").unwrap().title, "b");
+        }
+    }
+
+    #[test]
+    fn inverted_and_missing_anchors_do_not_reorder_current_siblings() {
+        let root = fixture_node("b", Some("p"));
+        let order = ["a", "b", "c", "d"].map(str::to_owned);
+        let reversed = ["d", "c", "a"].map(|id| fixture_node(id, Some("p")));
+        assert_eq!(branch_slot(&reversed, &root, None, Some(&order)), 1);
+        let replaced = ["x", "y"].map(|id| fixture_node(id, Some("p")));
+        assert_eq!(branch_slot(&replaced, &root, None, Some(&order)), 1);
+        assert_eq!(branch_slot(&replaced, &root, Some(0), Some(&order)), 0);
+        let short_order = ["a", "y", "b", "c"].map(str::to_owned);
+        assert_eq!(branch_slot(&[], &root, None, Some(&short_order)), 0);
+    }
+
+    #[test]
+    fn legacy_checkpoint_database_upgrades_without_dropping_history_or_bumping_schema_version() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE checkpoints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL,tree_id TEXT NOT NULL,
+            node_id TEXT,title TEXT NOT NULL,created_at TEXT NOT NULL,revision INTEGER NOT NULL,
+            snapshot TEXT NOT NULL); PRAGMA user_version = 2;",
+        )
+        .unwrap();
+        let branch = fixture_workspace(Some("parent"))
+            .tree("p", "t")
+            .unwrap()
+            .1
+            .attached_branch("b")
+            .unwrap();
+        conn.execute(
+            "INSERT INTO checkpoints(project_id,tree_id,node_id,title,created_at,revision,snapshot)
+            VALUES('p','t','b','B','2026-12-18T00:00:00Z',0,?1)",
+            [serde_json::to_string(&branch).unwrap()],
+        )
+        .unwrap();
+        let mut store = Store::initialize(conn, false).unwrap();
+        let initial = store.replace(fixture_workspace(Some("parent"))).unwrap();
+        assert_eq!(
+            store
+                .0
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(load_checkpoint(&store.0, "1").unwrap().sibling_order, None);
+        let (_, preview, _, _) = store.preview_checkpoint("1", initial.revision).unwrap();
+        assert_eq!(
+            initial, preview,
+            "legacy branch with no edits retains exact interleaved placement"
+        );
+        let changed = store
+            .mutate(initial.revision, |mut ws| {
+                let t = ws.tree_mut("p", "t")?;
+                let deleted = t.branch_ids("b")?;
+                t.nodes.retain(|n| !deleted.contains(&n.id));
+                Ok(ws)
+            })
+            .unwrap();
+        let restored = store.restore_checkpoint("1", changed.revision).unwrap();
+        let t = restored.tree("p", "t").unwrap().1;
+        assert_eq!(siblings(t, Some("parent")), ["a", "c", "d", "b"]);
+        assert_eq!(siblings(t, Some("b")), ["b1", "b2"]);
+        assert_eq!(siblings(t, None), ["parent", "other-parent"]);
+    }
+
     #[test]
     fn checkpoint_cap_and_guarded_attachment() {
         let mut store = Store::in_memory(true).unwrap();

@@ -6,6 +6,13 @@ pub(crate) fn is_release(url: &Url) -> bool {
     url.as_str() == RELEASES
 }
 
+/// Native shells may hand an exact repository page to the system browser from
+/// a target=_blank action. Unrelated navigation still stays blocked in-WebView.
+pub(crate) fn is_github_repository(url: &Url) -> bool {
+    let page = url.as_str();
+    goosedesk_core::repository_url::github_repo_url(page) == Some(page)
+}
+
 pub(crate) fn local_url(url: &Url, app: &Url) -> bool {
     url.scheme() == "http"
         && url.host_str() == Some("127.0.0.1")
@@ -44,6 +51,30 @@ mod tests {
             "file:///C:/Windows",
         ] {
             assert!(!nav(&Url::parse(value).unwrap(), &app), "{value}");
+        }
+    }
+
+    #[test]
+    fn repository_open_does_not_expand_in_webview_navigation() {
+        let app = Url::parse("http://127.0.0.1:4319/").unwrap();
+        let repo = Url::parse("https://github.com/example-test/repo").unwrap();
+        assert!(is_github_repository(&repo));
+        assert!(!nav(&repo, &app));
+        for value in [
+            "https://github.com/example-test/repo.git",
+            "https://github.com/example-test/repo/",
+            "https://github.com/example-test/repo/branches",
+            "https://github.com/settings/profile",
+            "https://github.com/example-test/repo#branch",
+            "https://github.com/example-test/repo?token=private",
+            "https://user@github.com/example-test/repo",
+            "https://github.com:8843/example-test/repo",
+            "https://github.com.evil.invalid/example-test/repo",
+        ] {
+            assert!(
+                !is_github_repository(&Url::parse(value).unwrap()),
+                "{value}"
+            );
         }
     }
 

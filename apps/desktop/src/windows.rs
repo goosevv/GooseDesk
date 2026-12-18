@@ -43,6 +43,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             crate::codex_native::codex_open_review,
             crate::codex_native::claude_open_review,
             crate::codex_native::codex_open_settings,
+            crate::codex_native::project_folder_open_settings,
+            crate::codex_native::project_folder_settings,
+            crate::codex_native::project_folder_pick,
+            crate::codex_native::project_folder_clear,
             crate::codex_native::codex_settings,
             crate::codex_native::codex_set_default_model_settings,
             crate::codex_native::codex_connect,
@@ -89,14 +93,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .on_permission_request(|_, _| PermissionResponse::Deny)
                     .on_navigation(move |url| {
                         if nav::is_release(url) {
-                            open_releases();
+                            open_external(nav::RELEASES);
                             return false;
                         }
                         nav::nav(url, &main_uri)
                     })
                     .on_new_window(|url, _features| {
-                        if nav::is_release(&url) {
-                            open_releases();
+                        if nav::is_release(&url) || nav::is_github_repository(&url) {
+                            open_external(url.as_str());
                         }
                         NewWindowResponse::Deny
                     })
@@ -134,10 +138,10 @@ pub fn error_dialog(message: &str) {
     };
 }
 
-fn open_releases() {
+fn open_external(page: &str) {
     let action = wide("open");
-    let url = wide(nav::RELEASES);
-    // The only possible external target is a compile-time HTTPS release URL.
+    let url = wide(page);
+    // The caller permits only the fixed release page or a validated repository URL.
     let result = unsafe {
         ShellExecuteW(
             null_mut(),
@@ -149,6 +153,6 @@ fn open_releases() {
         )
     };
     if result as isize <= 32 {
-        error_dialog("Не удалось открыть страницу релизов GooseDesk в браузере.");
+        error_dialog("Не удалось открыть ссылку в браузере.");
     }
 }

@@ -103,6 +103,8 @@ async function audit(page, selectors, note){
     const bar=await page.locator(".appbar").boundingBox(), mark=await brand.boundingBox();
     assert.equal(bar.y,mark.y);
     assert.equal(bar.height,mark.height);
+    assert.equal(await brand.evaluate(el=>getComputedStyle(el).borderBottomWidth),"1px");
+    assert.equal(await page.locator(".search-trigger").evaluate(el=>getComputedStyle(el,"::before").content),"none");
     await brand.click();
     assert.equal(actions.at(-1),"start_dragging");
     const drag=page.locator(".appbar-drag");

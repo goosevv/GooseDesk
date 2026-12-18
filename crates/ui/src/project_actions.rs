@@ -9,6 +9,7 @@ const TITLE_LIMIT: usize = 160;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
     Rename,
+    Links,
     Delete,
 }
 
@@ -79,7 +80,7 @@ fn show_menu(a: App, menu: RwSignal<Option<Menu>>, id: String, x: i32, y: i32) {
     menu.set(Some(Menu {
         id,
         x: x.clamp(5, (viewport.0 - 222).max(5)),
-        y: y.clamp(5, (viewport.1 - 96).max(5)),
+        y: y.clamp(5, (viewport.1 - 130).max(5)),
     }));
     focus_id("project-menu-0".into());
 }
@@ -104,24 +105,21 @@ fn menu_keys(menu: RwSignal<Option<Menu>>, event: KeyboardEvent) {
         dismiss(menu, true);
         return;
     }
-    let current_is_last = event
+    let ids = ["project-menu-0", "project-menu-links", "project-menu-1"];
+    let current = event
         .target()
         .and_then(|el| el.dyn_into::<Element>().ok())
-        .is_some_and(|el| el.id() == "project-menu-1");
+        .and_then(|el| ids.iter().position(|id| *id == el.id()))
+        .unwrap_or(0);
     let item = match key.as_str() {
-        "ArrowDown" | "ArrowUp" => {
-            if current_is_last {
-                0
-            } else {
-                1
-            }
-        }
+        "ArrowDown" => (current + 1) % ids.len(),
+        "ArrowUp" => (current + ids.len() - 1) % ids.len(),
         "Home" => 0,
-        "End" => 1,
+        "End" => ids.len() - 1,
         _ => return,
     };
     event.prevent_default();
-    focus_id(format!("project-menu-{item}"));
+    focus_id(ids[item].into());
 }
 
 #[component]
@@ -191,6 +189,10 @@ pub(super) fn Rail(a: App) -> impl IntoView {
                             on:click=move|_|{dismiss(menu,false);open_action(a,id.get_value(),Mode::Rename,false);}>
                             <Icon name="pencil"/>{move||a.s(W::RenameProject)}
                         </button>
+                        <button type="button" id="project-menu-links" role="menuitem" tabindex="-1" aria-haspopup="dialog"
+                            on:click=move|_|{dismiss(menu,false);open_action(a,id.get_value(),Mode::Links,false);}>
+                            <Icon name="git-branch"/>{move||a.s(W::ProjectLinks)}
+                        </button>
                         <button type="button" id="project-menu-1" role="menuitem" tabindex="-1" class="project-menu-danger"
                             on:click=move|_|{dismiss(menu,false);open_action(a,id.get_value(),Mode::Delete,false);}>
                             <Icon name="trash-2"/>{move||a.s(W::DeleteProject)}
@@ -232,7 +234,7 @@ pub(super) fn open_action(a: App, id: String, mode: Mode, from_heading: bool) {
         a.error.set(String::new());
         a.project_action.set(Some(action));
         focus_after_render(match mode {
-            Mode::Rename => ".project-dialog input",
+            Mode::Rename | Mode::Links => ".project-dialog input",
             Mode::Delete => ".project-dialog .project-cancel",
         });
     }
@@ -311,6 +313,7 @@ fn submit(a: App, action: Action, input: &str, invalid: RwSignal<bool>) {
         return;
     };
     let select = match action.mode {
+        Mode::Links => return,
         Mode::Rename => {
             let Some(title) = checked_title(input) else {
                 invalid.set(true);
@@ -336,6 +339,9 @@ fn submit(a: App, action: Action, input: &str, invalid: RwSignal<bool>) {
 pub(super) fn ActionDialog(a: App) -> impl IntoView {
     move || {
         a.project_action.get().map(|action| {
+        if action.mode==Mode::Links {
+            return view!{<crate::project_links::LinksDialog a id=action.id title=action.title/>}.into_any();
+        }
         let rename=action.mode==Mode::Rename;
         let (trees,cards,tasks)=(action.trees,action.cards,action.tasks);
         let input=RwSignal::new(action.title.clone());
@@ -382,7 +388,7 @@ pub(super) fn ActionDialog(a: App) -> impl IntoView {
                     </form>
                 </section>
             </div>
-        }
+        }.into_any()
     })
     }
 }

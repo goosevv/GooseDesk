@@ -1,4 +1,4 @@
-// Shared by the two private, bundled GooseDesk windows. No arbitrary target window,
+// Shared by the private, bundled GooseDesk windows. No arbitrary target window,
 // URLs, file paths or process actions can be sent using this command.
 (() => {
   'use strict';
@@ -33,7 +33,7 @@
   name.textContent = 'GooseDesk';
   const context = document.createElement('span');
   context.className = 'popup-caption-context';
-  context.textContent = document.documentElement.dataset.reviewBrand || (document.querySelector('#form') ? '' : 'Codex');
+  context.textContent = bar.dataset.captionContext || document.documentElement.dataset.reviewBrand || (document.querySelector('#form') ? '' : 'Codex');
   drag.append(svg('0 0 72 72', mark), name, context);
   const controls = document.createElement('div');
   controls.className = 'popup-window-controls'; controls.setAttribute('role', 'group');

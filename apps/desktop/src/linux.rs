@@ -24,9 +24,9 @@ fn bundled_web() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("GooseDesk UI is unavailable; install the Linux package"))
 }
 
-fn open_releases() {
-    // Only the compile-time HTTPS releases URL can reach the desktop opener.
-    let _ = Command::new("xdg-open").arg(nav::RELEASES).spawn();
+fn open_external(page: &str) {
+    // Caller accepts only the fixed releases page or a validated repository.
+    let _ = Command::new("xdg-open").arg(page).spawn();
 }
 
 fn check_native_ui(window: WebviewWindow<Wry>, handle: tauri::AppHandle<Wry>) {
@@ -94,14 +94,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     .on_permission_request(|_, _| PermissionResponse::Deny)
                     .on_navigation(move |url| {
                         if nav::is_release(url) {
-                            open_releases();
+                            open_external(nav::RELEASES);
                             return false;
                         }
                         nav::nav(url, &allowed)
                     })
                     .on_new_window(|url, _| {
-                        if nav::is_release(&url) {
-                            open_releases();
+                        if nav::is_release(&url) || nav::is_github_repository(&url) {
+                            open_external(url.as_str());
                         }
                         NewWindowResponse::Deny
                     })

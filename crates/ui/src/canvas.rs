@@ -1,5 +1,6 @@
-//! Canvas-only geometry and gestures. Logical parent links never change on drag.
+//! Canvas geometry and gestures. Card body movement never changes logical parent links.
 mod placement;
+mod reparent;
 
 use crate::{
     App, Icon, W,
@@ -107,6 +108,7 @@ struct CanvasInput {
     a: App,
     drag: RwSignal<Option<Drag>>,
     pan: RwSignal<Option<Pan>>,
+    link: reparent::ParentLink,
     suppress_click: RwSignal<bool>,
     offsets: RwSignal<HashMap<String, Point>>,
     grid: NodeRef<leptos::html::Div>,
@@ -199,6 +201,7 @@ impl CanvasInput {
         if !self.editable()
             || self.drag.get_untracked().is_some()
             || self.pan.get_untracked().is_some()
+            || self.link.active()
         {
             return;
         }
@@ -343,6 +346,7 @@ impl CanvasInput {
         if e.button() != 0
             || !e.is_primary()
             || e.pointer_type() != "mouse"
+            || self.link.active()
             || self.drag.get_untracked().is_some()
         {
             return;
@@ -489,7 +493,10 @@ impl CanvasInput {
             return;
         }
         e.prevent_default();
-        if self.drag.get_untracked().is_some() || self.pan.get_untracked().is_some() {
+        if self.drag.get_untracked().is_some()
+            || self.pan.get_untracked().is_some()
+            || self.link.active()
+        {
             return;
         }
         let current = zoom_scale(width, self.a);
@@ -590,14 +597,18 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         .iter()
         .filter_map(|p| read_offset(&tree.id, &p.node.id).map(|v| (p.node.id.clone(), v)))
         .collect();
+    let grid = NodeRef::new();
+    let world = NodeRef::new();
+    let link = reparent::ParentLink::new(a, grid, world);
     let input = CanvasInput {
         a,
         drag: RwSignal::new(None),
         pan: RwSignal::new(None),
         suppress_click: RwSignal::new(false),
         offsets: RwSignal::new(offsets),
-        grid: NodeRef::new(),
-        world: NodeRef::new(),
+        link,
+        grid,
+        world,
         anchor: RwSignal::new(0),
         keyed_tree: StoredValue::new(tree.id),
         ready: RwSignal::new(false),
@@ -680,6 +691,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                     curve(from,(x,y+1))
                                 } class="connection" class:selected=move||a.node.with(|n|*n==active)/>}
                             }).collect_view()}
+                            {link.preview()}
                         </svg>
                         {positions.with_value(|points|points.clone()).into_iter().map(|p|{
                             let node=p.node;
@@ -694,14 +706,16 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                             let tip=node.title.clone();
                             let comment_count=node.comments.len();
                             view!{
-                                <button type="button" class="node" id=format!("canvas-node-{id}")
+                                <button type="button" class="node" id=format!("canvas-node-{id}") data-canvas-id=id.clone()
+                                    class:parent-link-target=move||node_id.with_value(|id|link.highlights(id,true))
+                                    class:parent-link-blocked=move||node_id.with_value(|id|link.highlights(id,false))
                                     aria-haspopup=move||menu.enabled().then_some("menu")
                                     aria-expanded=move||menu.enabled().then(||node_id.with_value(|id|menu.is_open(id)).to_string())
                                     class:selected=move|| a.node.with(|n|node_id.with_value(|id|id==n))
                                     class:affected=move|| a.preview.with(|p| p.as_ref().is_some_and(|c|node_id.with_value(|id|c.affected_node_ids.contains(id))))
                                     class:canvas-dragging=move|| input.drag.with(|d|d.as_ref().is_some_and(|d|d.changed&&node_id.with_value(|id|*id==d.id)))
                                     style=move|| {let(x,y)=node_id.with_value(|id|input.point(id,base));format!("left:{x}px;top:{y}px;width:{}px",p.width)}
-                                    title=tip
+                                    title=tip.clone()
                                     on:pointerdown:capture=move|e| node_id.with_value(|id|input.start(e,id,base,actual_width()))
                                     on:pointermove:capture=move|e| input.update(e)
                                     on:pointerup:capture=move|e| input.complete(e,true)
@@ -717,6 +731,10 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                     <strong><Icon name=if node.kind=="task"{"square-check"}else{"folder"}/><span>{node.title}</span></strong>
                                     <small data-status=node.status>{move||status(a.lang.get(),&state)}</small>
                                 </button>
+                                <reparent::Handle link node=node_id title=tip placement=move|| {
+                                    let (x,y)=node_id.with_value(|id|input.point(id,base));
+                                    format!("left:{}px;top:{}px",x-12,y-12)
+                                }/>
                                 {(comment_count>0).then(||view!{
                                     <button type="button" class="canvas-comment-bubble"
                                         style=move||{let(x,y)=node_id.with_value(|id|input.point(id,base));format!("left:{}px;top:{}px",x+p.width-32,y+19)}

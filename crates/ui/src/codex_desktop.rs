@@ -3,7 +3,7 @@ use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-fn ipc() -> Option<(JsValue, js_sys::Function)> {
+pub(super) fn ipc() -> Option<(JsValue, js_sys::Function)> {
     let window = web_sys::window()?;
     let current = window.location().origin().ok()?;
     if current != "http://127.0.0.1:4319" {

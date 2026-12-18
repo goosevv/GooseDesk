@@ -46,6 +46,8 @@ use windows_sys::Win32::{
 
 const REVIEW: &str = "codex-review";
 const SETTINGS: &str = "codex-settings";
+const FOLDER_SETTINGS: &str = "project-folder-settings";
+const FOLDER_PAGE: &str = "project-folder-settings.html";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAP: &str = "http://127.0.0.1:4319/";
 pub(crate) type Result<T> = std::result::Result<T, &'static str>;
@@ -73,6 +75,7 @@ pub(crate) struct Native {
     connection: Mutex<Connection>,
     checking: Mutex<Option<Arc<AtomicBool>>>,
     settings: Mutex<SettingsAppearance>,
+    project_folder: Mutex<Option<ProjectFolderScope>>,
 }
 struct Active {
     id: String,
@@ -147,6 +150,7 @@ pub(crate) async fn codex_popup_caption(
     match window.label() {
         REVIEW => review(&window)?,
         SETTINGS => settings_origin(&window)?,
+        FOLDER_SETTINGS => project_folder_origin(&window)?,
         _ => return Err("origin_denied"),
     }
     let max = window.is_maximized().map_err(|_| "unavailable")?;
@@ -188,8 +192,11 @@ fn history_path() -> Result<PathBuf> {
 }
 
 fn history() -> Result<History> {
-    let path = history_path()?;
-    match fs::symlink_metadata(&path) {
+    load_history(&history_path()?)
+}
+
+fn load_history(path: &Path) -> Result<History> {
+    match fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(History::default()),
         Ok(meta) if meta.is_file() && !reparse(&meta) && meta.len() < 512 * 1024 => {
             let bytes = fs::read(path).map_err(|_| "unavailable")?;
@@ -200,7 +207,10 @@ fn history() -> Result<History> {
 }
 
 fn save_history(data: &History) -> Result<()> {
-    let path = history_path()?;
+    persist_history(&history_path()?, data)
+}
+
+fn persist_history(path: &Path, data: &History) -> Result<()> {
     let parent = path.parent().ok_or("unavailable")?;
     fs::create_dir_all(parent).map_err(|_| "unavailable")?;
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|_| "unavailable")?;
@@ -304,18 +314,35 @@ pub(crate) fn pin_local_directories(input: &Path) -> Result<(PathBuf, Vec<File>)
 }
 
 fn pin_folder(input: &Path) -> Result<FolderLease> {
+    pin_project_folder(input, true)
+}
+
+fn pin_project_folder(input: &Path, require_git: bool) -> Result<FolderLease> {
     let (partial, mut pinned) = pin_local_directories(input)?;
     let identity = folder_id(pinned.last().ok_or("unsupported_folder")?)?;
-    pinned.push(pin_directory(&partial.join(".git"))?);
-    let git_identity = folder_id(pinned.last().ok_or("unsupported_folder")?)?;
-    if git_identity.VolumeSerialNumber != identity.VolumeSerialNumber {
-        return Err("unsupported_folder");
-    }
-    let head = fs::symlink_metadata(partial.join(".git").join("HEAD"))
-        .map_err(|_| "unsupported_folder")?;
-    if !head.is_file() || reparse(&head) {
-        return Err("unsupported_folder");
-    }
+    let checked_git = || {
+        let directory = pin_directory(&partial.join(".git"))?;
+        let git_identity = folder_id(&directory)?;
+        if git_identity.VolumeSerialNumber != identity.VolumeSerialNumber {
+            return Err("unsupported_folder");
+        }
+        let head = fs::symlink_metadata(partial.join(".git").join("HEAD"))
+            .map_err(|_| "unsupported_folder")?;
+        if !head.is_file() || reparse(&head) {
+            return Err("unsupported_folder");
+        }
+        Ok((git_identity.FileId.Identifier, directory))
+    };
+    let git_identity = match checked_git() {
+        Ok((id, git)) => {
+            pinned.push(git);
+            id
+        }
+        Err(error) if require_git => return Err(error),
+        // Zero is never a real folder identity. Ordinary folders are display-only
+        // for project settings and cannot pass the provider's strict Git recheck.
+        Err(_) => [0; 16],
+    };
     let canonical = fs::canonicalize(&partial).map_err(|_| "unsupported_folder")?;
     let storage = history_path()?;
     let settings_dir = storage.parent().ok_or("unavailable")?;
@@ -345,25 +372,35 @@ fn pin_folder(input: &Path) -> Result<FolderLease> {
             path: canonical,
             volume: identity.VolumeSerialNumber,
             identity: identity.FileId.Identifier,
-            git_identity: git_identity.FileId.Identifier,
+            git_identity,
         },
         _pinned: pinned,
     })
 }
 
-fn picker(parent: HWND, lang: &str, cli: bool) -> Result<Option<PathBuf>> {
-    let label = if cli {
-        match lang {
+#[derive(Clone, Copy)]
+enum Picker {
+    CodexCli,
+    GitRoot,
+    Local,
+}
+fn picker(parent: HWND, lang: &str, mode: Picker) -> Result<Option<PathBuf>> {
+    let label = match mode {
+        Picker::CodexCli => match lang {
             "uk" => "Виберіть папку офіційного Codex CLI 0.179.0 (x64)",
             "en" => "Choose the official Codex CLI 0.179.0 (x64) folder",
             _ => "Выберите папку официального Codex CLI 0.179.0 (x64)",
-        }
-    } else {
-        match lang {
+        },
+        Picker::GitRoot => match lang {
             "uk" => "Виберіть кореневу папку Git-проєкту",
             "en" => "Choose the root folder of this Git project",
             _ => "Выберите корневую папку Git-проекта",
-        }
+        },
+        Picker::Local => match lang {
+            "uk" => "Виберіть локальну папку проєкту",
+            "en" => "Choose the local project folder",
+            _ => "Выберите локальную папку проекта",
+        },
     };
     let wide: Vec<u16> = OsString::from(label)
         .encode_wide()
@@ -635,7 +672,7 @@ pub(crate) async fn codex_pick_folder(
             session.provider,
         )
     };
-    let selected = pick(&window, &scope.lang, false)
+    let selected = pick(&window, &scope.lang, Picker::GitRoot)
         .await?
         .map(|folder| identify_folder(&folder))
         .transpose()?;
@@ -654,7 +691,7 @@ pub(crate) async fn codex_pick_folder(
     view_state(&scope, &native, session.provider)
 }
 
-async fn pick(window: &WebviewWindow, lang: &str, cli: bool) -> Result<Option<PathBuf>> {
+async fn pick(window: &WebviewWindow, lang: &str, mode: Picker) -> Result<Option<PathBuf>> {
     let (send, receive) = std::sync::mpsc::sync_channel(1);
     let owner = window.clone();
     let lang = lang.to_owned();
@@ -663,7 +700,7 @@ async fn pick(window: &WebviewWindow, lang: &str, cli: bool) -> Result<Option<Pa
             let result = owner
                 .hwnd()
                 .map_err(|_| "unavailable")
-                .and_then(|h| picker(h.0, &lang, cli));
+                .and_then(|h| picker(h.0, &lang, mode));
             let _ = send.send(result);
         })
         .map_err(|_| "unavailable")?;
@@ -701,7 +738,7 @@ pub(crate) async fn codex_pick_cli(
         session.confirmation.invalidate();
         session.scope.clone().ok_or("missing_card")?
     };
-    let selected = pick(&window, &scope.lang, true).await?;
+    let selected = pick(&window, &scope.lang, Picker::CodexCli).await?;
     if let Some(dir) = selected {
         // Clear an old selection before verification, including when verification fails.
         *native.package.lock().map_err(|_| "unavailable")? = None;
@@ -1296,6 +1333,252 @@ pub(crate) fn codex_settings(
     settings_view(&native)
 }
 
+#[derive(Clone)]
+struct ProjectFolderScope {
+    project_id: String,
+    lang: String,
+    dark: bool,
+    generation: uuid::Uuid,
+}
+
+fn project_title(project_id: &str) -> Result<String> {
+    if project_id.is_empty()
+        || project_id.len() > 80
+        || !project_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
+        return Err("missing_project");
+    }
+    let path = goosedesk_server::runtime::app_data_path().map_err(|_| "unavailable")?;
+    let ws = Store::read_workspace(path).map_err(|_| "unavailable")?;
+    ws.projects
+        .into_iter()
+        .find(|p| p.id == project_id)
+        .map(|p| p.title)
+        .ok_or("missing_project")
+}
+
+fn project_folder_origin(window: &WebviewWindow) -> Result<()> {
+    if window.label() == FOLDER_SETTINGS
+        && window
+            .url()
+            .is_ok_and(|uri| bundled_path(&uri, "/project-folder-settings.html"))
+    {
+        Ok(())
+    } else {
+        Err("origin_denied")
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn project_folder_open_settings(
+    window: WebviewWindow,
+    app: AppHandle,
+    project_id: String,
+    lang: String,
+    dark: bool,
+) -> Result<()> {
+    if window.label() != "goosedesk" || window.url().map_or(true, |url| url.as_str() != MAP) {
+        return Err("origin_denied");
+    }
+    if !matches!(lang.as_str(), "ru" | "uk" | "en") {
+        return Err("unavailable");
+    }
+    project_title(&project_id)?;
+    let state = app.state::<Native>();
+    let generation = uuid::Uuid::new_v4();
+    {
+        let mut slot = state.project_folder.lock().map_err(|_| "unavailable")?;
+        if let Some(scope) = slot.as_ref() {
+            let _ = app
+                .get_webview_window(FOLDER_SETTINGS)
+                .and_then(|w| w.set_focus().ok());
+            return if scope.project_id == project_id {
+                Ok(())
+            } else {
+                Err("settings_open")
+            };
+        }
+        *slot = Some(ProjectFolderScope {
+            project_id,
+            lang,
+            dark,
+            generation,
+        });
+    }
+    let clear = move |native: &Native| {
+        if let Ok(mut slot) = native.project_folder.lock()
+            && slot
+                .as_ref()
+                .is_some_and(|scope| scope.generation == generation)
+        {
+            *slot = None;
+        }
+    };
+    match WebviewWindowBuilder::new(&app, FOLDER_SETTINGS, WebviewUrl::App(FOLDER_PAGE.into()))
+        .title("GooseDesk · Project folder")
+        .decorations(false)
+        .shadow(true)
+        .theme(Some(popup_theme(dark)))
+        .background_color(popup_background(dark, true))
+        .resizable(true)
+        .inner_size(635.0, 460.0)
+        .min_inner_size(465.0, 350.0)
+        .devtools(false)
+        .browser_accelerator_keys(false)
+        .browser_extensions_enabled(false)
+        .general_autofill_enabled(false)
+        .disable_drag_drop_handler()
+        .on_navigation(|url| bundled_path(url, "/project-folder-settings.html"))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
+        .on_permission_request(|_, _| PermissionResponse::Deny)
+        .parent(&window)
+        .and_then(|builder| builder.build())
+    {
+        Ok(popup) => {
+            let handle = app.clone();
+            popup.on_window_event(move |event| {
+                if matches!(event, WindowEvent::Destroyed) {
+                    clear(&handle.state::<Native>());
+                }
+            });
+            Ok(())
+        }
+        Err(_) => {
+            clear(&state);
+            Err("unavailable")
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ProjectFolderStatus {
+    Unlinked,
+    Local,
+    Git,
+    Changed,
+}
+
+#[derive(Serialize)]
+pub(crate) struct ProjectFolderView {
+    title: String,
+    lang: String,
+    dark: bool,
+    folder: Option<String>,
+    status: ProjectFolderStatus,
+}
+
+fn project_folder_view(scope: &ProjectFolderScope, history: &History) -> Result<ProjectFolderView> {
+    let title = project_title(&scope.project_id)?;
+    let folder = history.folders.get(&scope.project_id);
+    let status = match folder {
+        None => ProjectFolderStatus::Unlinked,
+        Some(binding) => match pin_project_folder(&binding.path, false) {
+            Ok(lease) if lease.binding == *binding && binding.git_identity != [0; 16] => {
+                ProjectFolderStatus::Git
+            }
+            Ok(lease)
+                if binding.git_identity == [0; 16]
+                    && lease.binding.path == binding.path
+                    && lease.binding.identity == binding.identity
+                    && lease.binding.volume == binding.volume =>
+            {
+                ProjectFolderStatus::Local
+            }
+            _ => ProjectFolderStatus::Changed,
+        },
+    };
+    Ok(ProjectFolderView {
+        title,
+        lang: scope.lang.clone(),
+        dark: scope.dark,
+        folder: folder.map(|folder| {
+            let path = folder.path.to_string_lossy();
+            path.strip_prefix(r"\\?").unwrap_or(&path).to_owned()
+        }),
+        status,
+    })
+}
+
+fn project_folder_scope(native: &Native) -> Result<MutexGuard<'_, Option<ProjectFolderScope>>> {
+    native.project_folder.lock().map_err(|_| "unavailable")
+}
+
+#[tauri::command]
+pub(crate) fn project_folder_settings(
+    window: WebviewWindow,
+    native: State<'_, Native>,
+) -> Result<ProjectFolderView> {
+    project_folder_origin(&window)?;
+    let _review = native.lock()?;
+    let scope = project_folder_scope(&native)?;
+    project_folder_view(scope.as_ref().ok_or("missing_project")?, &history()?)
+}
+
+#[tauri::command]
+pub(crate) async fn project_folder_pick(
+    window: WebviewWindow,
+    native: State<'_, Native>,
+) -> Result<ProjectFolderView> {
+    project_folder_origin(&window)?;
+    if native.choosing.swap(true, Ordering::AcqRel) {
+        return Err("busy");
+    }
+    let _picker = Checking(&native.choosing);
+    let scope = project_folder_scope(&native)?
+        .as_ref()
+        .cloned()
+        .ok_or("missing_project")?;
+    project_title(&scope.project_id)?;
+    let selected = pick(&window, &scope.lang, Picker::Local).await?;
+    project_folder_origin(&window)?;
+    let mut review = native.lock()?;
+    let current = project_folder_scope(&native)?;
+    if current
+        .as_ref()
+        .is_none_or(|candidate| candidate.generation != scope.generation)
+    {
+        return Err("settings_closed");
+    }
+    project_title(&scope.project_id)?;
+    let mut data = history()?;
+    if let Some(path) = selected {
+        let lease = pin_project_folder(&path, false)?;
+        if !data.folders.contains_key(&scope.project_id) && data.folders.len() >= 100 {
+            return Err("unavailable");
+        }
+        review.confirmation.invalidate();
+        data.folders.insert(scope.project_id.clone(), lease.binding);
+        save_history(&data)?;
+    }
+    project_folder_view(&scope, &data)
+}
+
+#[tauri::command]
+pub(crate) fn project_folder_clear(
+    window: WebviewWindow,
+    native: State<'_, Native>,
+) -> Result<ProjectFolderView> {
+    project_folder_origin(&window)?;
+    if native.choosing.swap(true, Ordering::AcqRel) {
+        return Err("busy");
+    }
+    let _picker = Checking(&native.choosing);
+    let mut review = native.lock()?;
+    let scope = project_folder_scope(&native)?;
+    let scope = scope.as_ref().ok_or("missing_project")?;
+    project_title(&scope.project_id)?;
+    let mut data = history()?;
+    if data.folders.remove(&scope.project_id).is_some() {
+        review.confirmation.invalidate();
+        save_history(&data)?;
+    }
+    project_folder_view(scope, &data)
+}
+
 struct Probe<'a> {
     native: &'a Native,
     cancelled: Arc<AtomicBool>,
@@ -1397,7 +1680,7 @@ pub(crate) async fn codex_pick_cli_settings(
         .map_err(|_| "unavailable")?
         .lang
         .clone();
-    if let Some(path) = pick(&window, &lang, true).await? {
+    if let Some(path) = pick(&window, &lang, Picker::CodexCli).await? {
         invalidate_connection(&native)?;
         *native.package.lock().map_err(|_| "unavailable")? = None;
         let verified = tauri::async_runtime::spawn_blocking(move || codex_terminal::check(&path))
@@ -1465,4 +1748,70 @@ pub(crate) fn codex_set_default_model_settings(
     }
     drop(session);
     settings_view(&native)
+}
+
+#[cfg(test)]
+mod project_folder_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_exact_bundled_folder_document_can_receive_private_controls() {
+        let valid = Url::parse("http://tauri.localhost/project-folder-settings.html").unwrap();
+        assert!(bundled_path(&valid, "/project-folder-settings.html"));
+        for raw in [
+            "http://127.0.0.1:4319/project-folder-settings.html",
+            "https://tauri.localhost/project-folder-settings.html",
+            "http://tauri.localhost:4321/project-folder-settings.html",
+            "http://tauri.localhost/project-folder-settings.html?project=other",
+            "http://tauri.localhost/project-folder-settings.html#root",
+            "http://tauri.localhost/codex.html",
+        ] {
+            assert!(!bundled_path(
+                &Url::parse(raw).unwrap(),
+                "/project-folder-settings.html"
+            ));
+        }
+    }
+
+    #[test]
+    fn plain_folder_and_git_binding_are_distinct_and_persist_without_touching_project_data() {
+        let base = tempfile::tempdir().unwrap();
+        let plain = base.path().join("local work");
+        let git = base.path().join("git work");
+        fs::create_dir_all(&plain).unwrap();
+        fs::create_dir_all(git.join(".git")).unwrap();
+        fs::write(git.join(".git/HEAD"), b"ref: refs/heads/main\n").unwrap();
+        fs::write(plain.join("keep.txt"), b"ordinary local file").unwrap();
+
+        let ordinary = pin_project_folder(&plain, false).unwrap().binding;
+        let verified = pin_folder(&git).unwrap().binding;
+        assert_eq!(ordinary.git_identity, [0; 16]);
+        assert!(matches!(pin_folder(&plain), Err("unsupported_folder")));
+        assert_ne!(verified.git_identity, [0; 16]);
+        assert_eq!(pin_project_folder(&git, false).unwrap().binding, verified);
+        assert!(matches!(
+            pin_project_folder(Path::new(r"\\server\share\place"), false),
+            Err("unsupported_folder")
+        ));
+
+        let private_file = base.path().join("isolated-history.json");
+        let mut local = load_history(&private_file).unwrap();
+        local.folders.insert("p-1".into(), ordinary.clone());
+        local.folders.insert("p-2".into(), verified.clone());
+        persist_history(&private_file, &local).unwrap();
+        let mut loaded = load_history(&private_file).unwrap();
+        assert_eq!(loaded.folders["p-1"], ordinary);
+        assert_eq!(loaded.folders["p-2"], verified);
+
+        loaded.folders.remove("p-1").unwrap();
+        persist_history(&private_file, &loaded).unwrap();
+        let loaded = load_history(&private_file).unwrap();
+        assert!(!loaded.folders.contains_key("p-1"));
+        assert_eq!(loaded.folders["p-2"], verified);
+        assert_eq!(
+            fs::read(plain.join("keep.txt")).unwrap(),
+            b"ordinary local file"
+        );
+        assert!(git.join(".git/HEAD").is_file());
+    }
 }
