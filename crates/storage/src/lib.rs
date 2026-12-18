@@ -88,6 +88,7 @@ impl Store {
                 snapshot TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS checkpoint_scope ON checkpoints(project_id, tree_id, id DESC);
+            CREATE TABLE IF NOT EXISTS migration_flags (name TEXT PRIMARY KEY);
             PRAGMA user_version = 2;",
         )?;
         let initial = if seed_demo {
@@ -99,6 +100,7 @@ impl Store {
             "INSERT OR IGNORE INTO workspace(singleton,snapshot) VALUES(1, ?1)",
             [serde_json::to_string(&initial)?],
         )?;
+        normalize_seeded_tree_name(&tx)?;
         tx.commit()?;
         load(&conn)?.validate()?;
         Ok(Self(conn))
@@ -290,6 +292,106 @@ impl Store {
     }
 }
 
+const DEMO_PROJECT: &str = "demo-goosetv";
+const DEMO_TREE: &str = "demo-roadmap";
+const OLD_DEMO_NAME: &str = "Дорожная карта";
+const NEW_DEMO_NAME: &str = "Основное дерево";
+
+fn rename_seeded_tree(tree: &mut Tree) -> bool {
+    if tree.id == DEMO_TREE && tree.title == OLD_DEMO_NAME {
+        tree.title = NEW_DEMO_NAME.into();
+        true
+    } else {
+        false
+    }
+}
+
+/// Normalize only the shipped demo tree's old default, at most once per database.
+/// Keep custom names and revisions, including in the undo record and historical snapshots.
+fn normalize_seeded_tree_name(tx: &Transaction<'_>) -> Result<(), StorageError> {
+    if tx.execute(
+        "INSERT OR IGNORE INTO migration_flags(name) VALUES('demo-main-tree-040')",
+        [],
+    )? == 0
+    {
+        return Ok(());
+    }
+    let (stored, previous): (String, Option<String>) = tx.query_row(
+        "SELECT snapshot,previous FROM workspace WHERE singleton=1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let normalize = |raw: String| -> Result<String, StorageError> {
+        if !raw.contains(OLD_DEMO_NAME) {
+            return Ok(raw);
+        }
+        let mut workspace: Workspace = serde_json::from_str(&raw)?;
+        if workspace
+            .tree_mut(DEMO_PROJECT, DEMO_TREE)
+            .is_ok_and(rename_seeded_tree)
+        {
+            Ok(serde_json::to_string(&workspace)?)
+        } else {
+            Ok(raw)
+        }
+    };
+    let snapshot = normalize(stored.clone())?;
+    let before = previous.clone().map(normalize).transpose()?;
+    if snapshot != stored || before != previous {
+        tx.execute(
+            "UPDATE workspace SET snapshot=?1,previous=?2 WHERE singleton=1",
+            params![snapshot, before],
+        )?;
+    }
+    let baseline: Option<String> = tx
+        .query_row(
+            "SELECT snapshot FROM baselines WHERE project_id=?1 AND tree_id=?2",
+            [DEMO_PROJECT, DEMO_TREE],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(raw) = baseline {
+        let mut tree: Tree = serde_json::from_str(&raw)?;
+        if rename_seeded_tree(&mut tree) {
+            tx.execute(
+                "UPDATE baselines SET snapshot=?1 WHERE project_id=?2 AND tree_id=?3",
+                params![serde_json::to_string(&tree)?, DEMO_PROJECT, DEMO_TREE],
+            )?;
+        }
+    }
+    let rows = {
+        let mut query = tx.prepare(
+            "SELECT id,node_id,snapshot FROM checkpoints WHERE project_id=?1 AND tree_id=?2",
+        )?;
+        query
+            .query_map([DEMO_PROJECT, DEMO_TREE], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    for (id, node_id, raw) in rows {
+        let mut tree: Tree = serde_json::from_str(&raw)?;
+        if rename_seeded_tree(&mut tree) {
+            tx.execute(
+                "UPDATE checkpoints SET snapshot=?1,
+                 title=CASE WHEN ?2 IS NULL AND title=?3 THEN ?4 ELSE title END WHERE id=?5",
+                params![
+                    serde_json::to_string(&tree)?,
+                    node_id,
+                    OLD_DEMO_NAME,
+                    NEW_DEMO_NAME,
+                    id
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn with_revision(conn: &Connection, expected: u64) -> Result<Workspace, StorageError> {
     let ws = load(conn)?;
     if ws.revision != expected {
@@ -437,6 +539,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn renames_only_the_original_demo_title_once_and_keeps_history_consistent() {
+        let mut store = Store::in_memory(true).unwrap();
+        let mut old = store.workspace().unwrap();
+        old.projects[0].trees[0].title = OLD_DEMO_NAME.into();
+        old.projects[0].trees.push(Tree {
+            id: "hand-named-tree".into(),
+            title: OLD_DEMO_NAME.into(),
+            nodes: Vec::new(),
+        });
+        store.replace(old).unwrap();
+        store.set_baseline(DEMO_PROJECT, DEMO_TREE).unwrap();
+        store
+            .mutate_with_checkpoint(1, DEMO_PROJECT, DEMO_TREE, None, |mut ws| {
+                ws.projects[0].trees[0].nodes[0].notes = "kept".into();
+                Ok(ws)
+            })
+            .unwrap();
+        let before = store.workspace().unwrap();
+        let tx = transaction(&mut store.0).unwrap();
+        tx.execute(
+            "DELETE FROM migration_flags WHERE name='demo-main-tree-040'",
+            [],
+        )
+        .unwrap();
+        normalize_seeded_tree_name(&tx).unwrap();
+        tx.commit().unwrap();
+        let current = store.workspace().unwrap();
+        assert_eq!(current.revision, before.revision);
+        assert_eq!(
+            current.projects[0].trees[0].nodes,
+            before.projects[0].trees[0].nodes
+        );
+        assert_eq!(current.projects[0].trees[0].title, NEW_DEMO_NAME);
+        assert_eq!(current.projects[0].trees[1].title, OLD_DEMO_NAME);
+        assert_eq!(
+            store
+                .export_data(DEMO_PROJECT, DEMO_TREE)
+                .unwrap()
+                .1
+                .unwrap()
+                .title,
+            NEW_DEMO_NAME
+        );
+        assert_eq!(
+            store.checkpoints(DEMO_PROJECT, DEMO_TREE).unwrap()[0].title,
+            NEW_DEMO_NAME
+        );
+        let id = store.checkpoints(DEMO_PROJECT, DEMO_TREE).unwrap()[0]
+            .id
+            .clone();
+        let (_, preview, _, _) = store.preview_checkpoint(&id, 2).unwrap();
+        assert_eq!(preview.projects[0].trees[0].title, NEW_DEMO_NAME);
+        let mut undone = store.undo(2).unwrap();
+        assert_eq!(undone.projects[0].trees[0].title, NEW_DEMO_NAME);
+        undone.projects[0].trees[0].title = OLD_DEMO_NAME.into();
+        store.replace(undone).unwrap();
+        let tx = transaction(&mut store.0).unwrap();
+        normalize_seeded_tree_name(&tx).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            store.workspace().unwrap().projects[0].trees[0].title,
+            OLD_DEMO_NAME
+        );
+    }
+
+    #[test]
     fn replacement_is_fenced_and_undo_is_monotonic() {
         let mut store = Store::in_memory(true).unwrap();
         let before = store.workspace().unwrap();
@@ -464,7 +632,7 @@ mod tests {
         store.replace(ws).unwrap();
         let (now, baseline) = store.export_data("demo-goosetv", "demo-roadmap").unwrap();
         assert_eq!(now.projects[0].trees[0].title, "Roadmap");
-        assert_eq!(baseline.unwrap().title, "Дорожная карта");
+        assert_eq!(baseline.unwrap().title, "Основное дерево");
     }
 
     #[test]

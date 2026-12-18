@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL,
 };
 
-use crate::nav;
+use crate::{nav, window_policy::WindowPolicy};
 
 pub fn run() -> Result<(), Box<dyn Error>> {
     if tauri::webview_version()
@@ -22,6 +22,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // Do not connect to a pre-existing service on an occupied port.
     let service = LocalService::native()?;
     let app_url = Url::parse(&service.url())?;
+    let policy = WindowPolicy::new(&app_url, uuid::Uuid::new_v4().to_string())
+        .ok_or("Недопустимый локальный адрес GooseDesk.")?;
+    let initialization = policy.initialization_script();
     let main_uri = app_url.clone();
     let download_uri = app_url.clone();
 
@@ -29,9 +32,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         // No invoke_handler, shell or opener plugin is registered.
         .setup(move |app| {
             let owner = app.handle().clone();
-            let update = crate::update::routes(owner.clone());
+            let commands = crate::update::routes(owner.clone())
+                .merge(crate::caption::routes(owner.clone(), policy));
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = service.serve_with(update).await {
+                if let Err(error) = service.serve_with(commands).await {
                     error_dialog(&format!(
                         "Локальное хранилище GooseDesk недоступно.\n\n{error}"
                     ));
@@ -42,6 +46,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let mut builder =
                 WebviewWindowBuilder::new(app, "goosedesk", WebviewUrl::External(app_url))
                     .title("GooseDesk")
+                    .decorations(false)
+                    .resizable(true)
+                    .maximizable(true)
+                    .minimizable(true)
+                    .closable(true)
+                    .shadow(true)
+                    .initialization_script(initialization)
                     .window_classname("GooseDeskNativeWindow")
                     .inner_size(1360.0, 900.0)
                     .min_inner_size(720.0, 500.0)

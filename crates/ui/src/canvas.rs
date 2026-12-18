@@ -5,6 +5,7 @@ use crate::{
     put_setting, setting, status, trap_tab,
 };
 use leptos::prelude::*;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Element, HtmlElement, KeyboardEvent, MouseEvent, PointerEvent, WheelEvent};
@@ -50,6 +51,8 @@ type Point = (i32, i32);
 const MIN_ZOOM: i32 = 35;
 const MAX_ZOOM: i32 = 180;
 const MAX_OFFSET: i32 = 32_000;
+// Leave real scroll space above/below and to the left of Atlas. It is not part of Fit.
+const GUTTER: i32 = MAX_OFFSET + 1200;
 const COMMENT_LIMIT: usize = 2_000;
 
 #[derive(Clone)]
@@ -75,22 +78,44 @@ struct Drag {
     id: String,
     pointer: i32,
     down: Point,
+    latest: Point,
+    scroll: Point,
     origin: Point,
-    base: Point,
     scale: f64,
     changed: bool,
 }
+#[derive(Clone, Copy)]
+struct Pan {
+    pointer: i32,
+    down: Point,
+    scroll: Point,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Bounds {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
 #[derive(Clone, Copy)]
 struct CanvasInput {
     a: App,
     menu: RwSignal<Option<Menu>>,
     drag: RwSignal<Option<Drag>>,
+    pan: RwSignal<Option<Pan>>,
     suppress_click: RwSignal<bool>,
     offsets: RwSignal<HashMap<String, Point>>,
     grid: NodeRef<leptos::html::Div>,
     world: NodeRef<leptos::html::Div>,
     anchor: RwSignal<u32>,
     keyed_tree: StoredValue<String>,
+    ready: RwSignal<bool>,
+}
+
+thread_local! {
+    static CAMERA: RefCell<HashMap<String,(f64,f64)>> = RefCell::new(HashMap::new());
 }
 
 fn frame(run: impl FnOnce() + 'static) {
@@ -121,18 +146,28 @@ fn read_offset(tree: &str, node: &str) -> Option<Point> {
         .then_some(point)
 }
 fn placed(base: Point, offset: Point) -> Point {
-    ((base.0 + offset.0).max(8), (base.1 + offset.1).max(36))
+    (base.0 + offset.0, base.1 + offset.1)
 }
-fn movement(drag: &Drag, pointer: Point) -> Point {
-    let offset = (
-        drag.origin.0 + ((pointer.0 - drag.down.0) as f64 / drag.scale).round() as i32,
-        drag.origin.1 + ((pointer.1 - drag.down.1) as f64 / drag.scale).round() as i32,
-    );
-    let at = placed(drag.base, offset);
+fn movement(drag: &Drag, pointer: Point, scroll: Point) -> Point {
+    let dx = pointer.0 - drag.down.0 + scroll.0 - drag.scroll.0;
+    let dy = pointer.1 - drag.down.1 + scroll.1 - drag.scroll.1;
     (
-        (at.0 - drag.base.0).clamp(-MAX_OFFSET, MAX_OFFSET),
-        (at.1 - drag.base.1).clamp(-MAX_OFFSET, MAX_OFFSET),
+        (drag.origin.0 + (dx as f64 / drag.scale).round() as i32).clamp(-MAX_OFFSET, MAX_OFFSET),
+        (drag.origin.1 + (dy as f64 / drag.scale).round() as i32).clamp(-MAX_OFFSET, MAX_OFFSET),
     )
+}
+fn edge_speed(now: i32, start: i32, end: i32) -> i32 {
+    const BAND: i32 = 60;
+    if now < start + BAND {
+        -((start + BAND - now).min(BAND) * 22 / BAND)
+    } else if now > end - BAND {
+        (now - (end - BAND)).min(BAND) * 22 / BAND
+    } else {
+        0
+    }
+}
+fn scale_origin(s: f64) -> i32 {
+    (f64::from(GUTTER) * s).round() as i32
 }
 fn anchored_scroll(
     scroll: f64,
@@ -154,12 +189,15 @@ impl CanvasInput {
     fn point(self, id: &str, base: Point) -> Point {
         placed(base, self.offset(id))
     }
-    fn start(self, e: PointerEvent, id: &str, base: Point, width: i32) {
+    fn start(self, e: PointerEvent, id: &str, width: i32) {
         if e.button() != 0 || !e.is_primary() {
             return;
         }
         self.suppress_click.set(false);
-        if !self.editable() || self.drag.get_untracked().is_some() {
+        if !self.editable()
+            || self.drag.get_untracked().is_some()
+            || self.pan.get_untracked().is_some()
+        {
             return;
         }
         let Some(el) = e
@@ -171,14 +209,16 @@ impl CanvasInput {
         if el.set_pointer_capture(e.pointer_id()).is_err() {
             return;
         }
+        let point = (e.client_x(), e.client_y());
         self.drag.set(Some(Drag {
             id: id.into(),
             pointer: e.pointer_id(),
-            down: (e.client_x(), e.client_y()),
+            down: point,
+            latest: point,
+            scroll: self.scroll(),
             origin: self
                 .offsets
                 .with_untracked(|m| m.get(id).copied().unwrap_or_default()),
-            base,
             scale: zoom_scale(width, self.a),
             changed: false,
         }));
@@ -199,7 +239,8 @@ impl CanvasInput {
         if !drag.changed && (p.0.abs_diff(drag.down.0) < 4 && p.1.abs_diff(drag.down.1) < 4) {
             return;
         }
-        if !drag.changed && self.a.zoom.get_untracked() == 0 {
+        let first = !drag.changed;
+        if first && self.a.zoom.get_untracked() == 0 {
             // A drag can widen the map. Lock the current fit scale so that the dragged box
             // does not shrink away from the pointer as that changes the content bounds.
             let percent = (drag.scale * 100.0).round() as i32;
@@ -207,11 +248,160 @@ impl CanvasInput {
             drag.scale = f64::from(percent) / 100.0;
         }
         drag.changed = true;
-        let offset = movement(&drag, p);
+        drag.latest = p;
+        self.move_card(&drag);
+        self.drag.set(Some(drag));
+        if first {
+            self.edge_frame();
+        }
+    }
+
+    fn scroll(self) -> Point {
+        self.grid
+            .get_untracked()
+            .map_or((0, 0), |g| (g.scroll_left(), g.scroll_top()))
+    }
+    fn move_card(self, drag: &Drag) {
+        let offset = movement(drag, drag.latest, self.scroll());
         self.offsets.update(|all| {
             all.insert(drag.id.clone(), offset);
         });
-        self.drag.set(Some(drag));
+    }
+    fn edge_frame(self) {
+        frame(move || {
+            let Some(Some(drag)) = self.drag.try_get_untracked() else {
+                return;
+            };
+            let Some(grid) = self.grid.get_untracked() else {
+                return;
+            };
+            if !drag.changed || !self.editable() || !grid.is_connected() {
+                return;
+            }
+            let rect = grid.get_bounding_client_rect();
+            let dx = edge_speed(drag.latest.0, rect.left() as i32, rect.right() as i32);
+            let dy = edge_speed(drag.latest.1, rect.top() as i32, rect.bottom() as i32);
+            if dx != 0 || dy != 0 {
+                grid.set_scroll_left(grid.scroll_left() + dx);
+                grid.set_scroll_top(grid.scroll_top() + dy);
+                self.move_card(&drag);
+            }
+            self.edge_frame();
+        });
+    }
+
+    fn start_pan(self, e: PointerEvent) {
+        if e.button() != 0
+            || !e.is_primary()
+            || e.pointer_type() != "mouse"
+            || self.drag.get_untracked().is_some()
+        {
+            return;
+        }
+        let Some(target) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
+            return;
+        };
+        if target
+            .closest("button,a,input,select,textarea,[role=menu]")
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            return;
+        }
+        let Some(grid) = self.grid.get_untracked() else {
+            return;
+        };
+        if grid.set_pointer_capture(e.pointer_id()).is_err() {
+            return;
+        }
+        e.prevent_default();
+        self.pan.set(Some(Pan {
+            pointer: e.pointer_id(),
+            down: (e.client_x(), e.client_y()),
+            scroll: self.scroll(),
+        }));
+    }
+    fn move_pan(self, e: PointerEvent) {
+        let Some(pan) = self
+            .pan
+            .get_untracked()
+            .filter(|p| p.pointer == e.pointer_id())
+        else {
+            return;
+        };
+        let Some(grid) = self.grid.get_untracked() else {
+            return;
+        };
+        grid.set_scroll_left(pan.scroll.0 + pan.down.0 - e.client_x());
+        grid.set_scroll_top(pan.scroll.1 + pan.down.1 - e.client_y());
+    }
+    fn finish_pan(self, e: PointerEvent) {
+        if self
+            .pan
+            .with_untracked(|p| p.is_some_and(|p| p.pointer == e.pointer_id()))
+        {
+            self.pan.set(None);
+        }
+    }
+    fn remember_camera(self, width: i32) {
+        if !self.ready.get_untracked() {
+            return;
+        }
+        let (x, y) = self.scroll();
+        let s = zoom_scale(width, self.a);
+        let origin = scale_origin(s);
+        self.keyed_tree.with_value(|key| {
+            CAMERA.with_borrow_mut(|all| {
+                all.insert(
+                    key.clone(),
+                    (f64::from(x - origin) / s, f64::from(y - origin) / s),
+                );
+            })
+        });
+    }
+    fn initial_camera(self, bounds: Bounds) {
+        let Some(grid) = self.grid.get_untracked() else {
+            return;
+        };
+        let scale = zoom_scale(bounds.right - bounds.left, self.a);
+        let camera = self
+            .keyed_tree
+            .with_value(|key| CAMERA.with_borrow(|all| all.get(key).copied()));
+        let (x, y) = camera.unwrap_or((
+            0.0,
+            (f64::from(bounds.bottom) - f64::from(grid.client_height()) / scale).min(0.0) / 2.0,
+        ));
+        let origin = scale_origin(scale);
+        grid.set_scroll_left(origin + (x * scale).round() as i32);
+        grid.set_scroll_top(origin + (y * scale).round() as i32);
+        self.ready.set(true);
+    }
+    fn fit(self, bounds: Bounds) {
+        let Some(grid) = self.grid.get_untracked() else {
+            return;
+        };
+        let width = f64::from((bounds.right - bounds.left).max(1));
+        let height = f64::from((bounds.bottom - bounds.top).max(1));
+        let s = ((f64::from((grid.client_width() - 48).max(1)) / width)
+            .min(f64::from((grid.client_height() - 48).max(1)) / height))
+        .clamp(0.35, 1.0);
+        let next = (s * 100.0).floor() as i32;
+        self.a.zoom.set(next);
+        frame(move || {
+            if !grid.is_connected() {
+                return;
+            }
+            let s = f64::from(next) / 100.0;
+            grid.set_scroll_left(
+                scale_origin(s) + ((bounds.left + bounds.right) as f64 * s / 2.0).round() as i32
+                    - grid.client_width() / 2,
+            );
+            grid.set_scroll_top(
+                scale_origin(s) + ((bounds.top + bounds.bottom) as f64 * s / 2.0).round() as i32
+                    - grid.client_height() / 2,
+            );
+        });
     }
     fn complete(self, e: PointerEvent, commit: bool) {
         let Some(drag) = self
@@ -247,13 +437,25 @@ impl CanvasInput {
             return;
         }
         e.prevent_default();
-        if self.drag.get_untracked().is_some() {
+        if self.drag.get_untracked().is_some() || self.pan.get_untracked().is_some() {
             return;
         }
         let current = zoom_scale(width, self.a);
         let step = if e.delta_y() < 0.0 { 10 } else { -10 };
         let next = ((current * 100.0).round() as i32 + step).clamp(MIN_ZOOM, MAX_ZOOM);
-        if ((next as f64 / 100.0) - current).abs() < f64::EPSILON {
+        self.zoom_at(next, (f64::from(e.client_x()), f64::from(e.client_y())));
+    }
+    fn center_zoom(self, next: i32) {
+        if let Some(grid) = self.grid.get_untracked() {
+            let r = grid.get_bounding_client_rect();
+            self.zoom_at(
+                next,
+                ((r.left() + r.right()) / 2.0, (r.top() + r.bottom()) / 2.0),
+            );
+        }
+    }
+    fn zoom_at(self, next: i32, (x, y): (f64, f64)) {
+        if self.a.zoom.get_untracked() == next {
             return;
         }
         let (Some(graph), Some(grid)) = (self.world.get_untracked(), self.grid.get_untracked())
@@ -265,7 +467,6 @@ impl CanvasInput {
         if rendered_scale <= 0.0 {
             return;
         }
-        let (x, y) = (f64::from(e.client_x()), f64::from(e.client_y()));
         let world = (
             (x - before.left()) / rendered_scale,
             (y - before.top()) / rendered_scale,
@@ -415,13 +616,12 @@ fn curve(from: Point, to: Point) -> String {
 
 #[component]
 pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoView {
-    let (positions, width, height) = model::graph(&tree.nodes);
-    let root_y: Vec<_> = positions
-        .iter()
-        .filter(|p| p.node.parent_id.is_none())
-        .map(|p| p.y)
-        .collect();
-    let root = (root_y.iter().min().unwrap_or(&55) + root_y.iter().max().unwrap_or(&55)) / 2;
+    let (mut positions, _, _) = model::graph(&tree.nodes);
+    // That layout includes a gutter for the deleted synthetic root. Keep relative
+    // offsets and spacing but put actual roots in the first column.
+    for position in &mut positions {
+        position.x -= 250;
+    }
     let idpos: HashMap<_, _> = positions
         .iter()
         .map(|p| (p.node.id.clone(), (p.x, p.y, p.width)))
@@ -434,54 +634,81 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         a,
         menu: RwSignal::new(None),
         drag: RwSignal::new(None),
+        pan: RwSignal::new(None),
         suppress_click: RwSignal::new(false),
         offsets: RwSignal::new(offsets),
         grid: NodeRef::new(),
         world: NodeRef::new(),
         anchor: RwSignal::new(0),
         keyed_tree: StoredValue::new(tree.id),
+        ready: RwSignal::new(false),
     };
     let positions = StoredValue::new(positions);
     let area = Memo::new(move |_| {
         positions.with_value(|list| {
-            list.iter().fold((width, height), |(w, h), p| {
-                let (x, y) = input.point(&p.node.id, (p.x, p.y));
-                (w.max(x + p.width + 45), h.max(y + 60))
-            })
+            list.iter().fold(
+                Bounds {
+                    left: 0,
+                    top: 0,
+                    right: 1,
+                    bottom: 1,
+                },
+                |b, p| {
+                    let (x, y) = input.point(&p.node.id, (p.x, p.y));
+                    Bounds {
+                        left: b.left.min(x - 15),
+                        top: b.top.min(y - 55),
+                        right: b.right.max(x + p.width + 20),
+                        bottom: b.bottom.max(y + 55),
+                    }
+                },
+            )
         })
     });
     let edges = positions.with_value(|list| {
         list.iter()
-            .map(|p| {
+            .filter_map(|p| {
                 let parent = p
                     .node
                     .parent_id
                     .as_deref()
-                    .and_then(|id| idpos.get(id).map(|&(x, y, w)| (id.to_owned(), x, y, w)));
-                (p.node.id.clone(), (p.x, p.y), parent)
+                    .and_then(|id| idpos.get(id).map(|&(x, y, w)| (id.to_owned(), x, y, w)))?;
+                Some((p.node.id.clone(), (p.x, p.y), parent))
             })
             .collect::<Vec<_>>()
     });
-    let root_title = tree.title;
-    let root_tooltip = root_title.clone();
+    let actual_width = move || {
+        let b = area.get();
+        (b.right - b.left).max(1)
+    };
+    input
+        .grid
+        .on_load(move |_| frame(move || input.initial_camera(area.get_untracked())));
     view! {
         <section class="map-area canvas-map" class:canvas-editable=move||!a.busy.get()&&a.preview.get().is_none()>
-            <div class="map-grid" node_ref=input.grid aria-label=move||a.s(W::Map) on:wheel:capture=move|e|input.wheel(e,area.get_untracked().0)>
-                <div class="graph-space" style=move||{let(zx,zy)=area.get();let scale=zoom_scale(zx,a);format!("width:{}px;height:{}px", f64::from(zx)*scale, f64::from(zy)*scale)}>
-                    <div class="graph" node_ref=input.world style=move||{let(x,y)=area.get();format!("width:{x}px;height:{y}px;transform:scale({})",zoom_scale(x,a))}>
-                        <svg class="connections" width=move||area.get().0 height=move||area.get().1 aria-hidden="true">
+            <div class="map-grid" node_ref=input.grid tabindex="0" aria-label=move||a.s(W::Map)
+                class:canvas-ready=move||input.ready.get() class:canvas-panning=move||input.pan.with(|p|p.is_some())
+                on:wheel:capture=move|e|input.wheel(e,actual_width())
+                on:pointerdown:capture=move|e|input.start_pan(e)
+                on:pointermove:capture=move|e|input.move_pan(e)
+                on:pointerup:capture=move|e|input.finish_pan(e)
+                on:pointercancel:capture=move|e|input.finish_pan(e)
+                on:lostpointercapture:capture=move|e|input.finish_pan(e)
+                on:scroll=move|_|input.remember_camera(actual_width())>
+                <div class="graph-space" style=move||{let b=area.get();let scale=zoom_scale(actual_width(),a);format!("width:{}px;height:{}px", f64::from(2*GUTTER+b.right)*scale, f64::from(2*GUTTER+b.bottom)*scale)}>
+                    <div class="graph" node_ref=input.world style=move||{let b=area.get();let s=zoom_scale(actual_width(),a);let pad=scale_origin(s);format!("width:{}px;height:{}px;left:{pad}px;top:{pad}px;transform:scale({s})",b.right,b.bottom)}>
+                        <svg class="connections" width=move||area.get().right height=move||area.get().bottom aria-hidden="true">
                             {edges.into_iter().map(|(id,base,parent)|{
                                 let active=id.clone();
                                 view!{<path d=move||{
                                     let (x,y)=input.point(&id,base);
-                                    let from=parent.as_ref().map_or((231,root+1),|(id,x,y,w)|{let(x,y)=input.point(id,(*x,*y));(x+w,y+1)});
+                                    let (pid,sx,sy,w)=&parent;
+                                    let (sx,sy)=input.point(pid,(*sx,*sy));
+                                    let from=(sx+w,sy+1);
                                     curve(from,(x,y+1))
                                 } class="connection" class:selected=move||a.node.with(|n|*n==active)/>}
                             }).collect_view()}
                         </svg>
-                        <div class="graph-root" title=root_tooltip style=format!("left:35px;top:{root}px")>
-                            <span><Icon name="git-branch"/>{move||a.s(W::Tree)}</span><strong>{root_title}</strong>
-                        </div>
                         {positions.with_value(|points|points.clone()).into_iter().map(|p|{
                             let node=p.node;
                             let node_id=StoredValue::new(node.id);
@@ -493,6 +720,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                             let restore_focus=control_id.clone();
                             let state=node.status.clone();
                             let tip=node.title.clone();
+                            let comment_count=node.comments.len();
                             view!{
                                 <button type="button" class="node" id=format!("canvas-node-{id}")
                                     aria-haspopup=move|| (!a.busy.get()&&a.preview.get().is_none()).then_some("menu")
@@ -501,7 +729,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                     class:canvas-dragging=move|| input.drag.with(|d|d.as_ref().is_some_and(|d|d.changed&&node_id.with_value(|id|*id==d.id)))
                                     style=move|| {let(x,y)=node_id.with_value(|id|input.point(id,base));format!("left:{x}px;top:{y}px;width:{}px",p.width)}
                                     title=tip
-                                    on:pointerdown:capture=move|e| node_id.with_value(|id|input.start(e,id,base,area.get_untracked().0))
+                                    on:pointerdown:capture=move|e| node_id.with_value(|id|input.start(e,id,actual_width()))
                                     on:pointermove:capture=move|e| input.update(e)
                                     on:pointerup:capture=move|e| input.complete(e,true)
                                     on:pointercancel:capture=move|e| input.complete(e,false)
@@ -526,6 +754,18 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                     <strong><Icon name=if node.kind=="task"{"square-check"}else{"folder"}/><span>{node.title}</span></strong>
                                     <small data-status=node.status>{move||status(a.lang.get(),&state)}</small>
                                 </button>
+                                {(comment_count>0).then(||view!{
+                                    <button type="button" class="canvas-comment-bubble"
+                                        style=move||{let(x,y)=node_id.with_value(|id|input.point(id,base));format!("left:{}px;top:{}px",x+p.width-32,y+19)}
+                                        aria-label=move||format!("{}: {}",a.s(W::CanvasComments),comment_count)
+                                        aria-expanded=move||a.canvas_comment_focus.with(|open|open.as_ref().is_some_and(|id|node_id.with_value(|n|n==id))).to_string()
+                                        on:click=move|_|{
+                                            let id=node_id.get_value();
+                                            a.choose_node(id.clone());
+                                            a.canvas_comment_focus.set(Some(id));
+                                            focus_after_render(".canvas-comments > summary");
+                                        }><Icon name="message-square"/>{comment_count}</button>
+                                })}
                                 {collapse.then(|| view!{
                                     <button class="branch-fold" id=control_id
                                         style=move||{let(x,y)=node_id.with_value(|id|input.point(id,base));format!("left:{}px;top:{}px",x+p.width-11,y-50)}
@@ -543,10 +783,10 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                 </div>
             </div>
             <div class="zoom" aria-label=move||a.s(W::Map)>
-                <button class="icon-button" title=move||a.s(W::ZoomOut) aria-label=move||a.s(W::ZoomOut) on:click=move|_|{let n=(zoom_scale(area.get_untracked().0,a)*100.0).round() as i32;a.zoom.set((n-10).max(MIN_ZOOM));}><Icon name="minus"/></button>
-                <button class="zoom-number" title="100%" on:click=move|_|a.zoom.set(100)>{move||format!("{}%",(zoom_scale(area.get().0,a)*100.0).round() as i32)}</button>
-                <button class="icon-button" title=move||a.s(W::ZoomIn) aria-label=move||a.s(W::ZoomIn) on:click=move|_|{let n=(zoom_scale(area.get_untracked().0,a)*100.0).round() as i32;a.zoom.set((n+10).min(MAX_ZOOM));}><Icon name="plus"/></button>
-                <span></span><button class="icon-button" title=move||a.s(W::Fit) aria-label=move||a.s(W::Fit) on:click=move|_|{a.zoom.set(0);if let Some(grid)=input.grid.get_untracked(){grid.set_scroll_left(0);grid.set_scroll_top(0);}}><Icon name="locate-fixed"/></button>
+                <button class="icon-button" title=move||a.s(W::ZoomOut) aria-label=move||a.s(W::ZoomOut) on:click=move|_|{let n=(zoom_scale(actual_width(),a)*100.0).round() as i32;input.center_zoom((n-10).max(MIN_ZOOM));}><Icon name="minus"/></button>
+                <button class="zoom-number" title="100%" on:click=move|_|input.center_zoom(100)>{move||format!("{}%",(zoom_scale(actual_width(),a)*100.0).round() as i32)}</button>
+                <button class="icon-button" title=move||a.s(W::ZoomIn) aria-label=move||a.s(W::ZoomIn) on:click=move|_|{let n=(zoom_scale(actual_width(),a)*100.0).round() as i32;input.center_zoom((n+10).min(MAX_ZOOM));}><Icon name="plus"/></button>
+                <span></span><button class="icon-button" title=move||a.s(W::Fit) aria-label=move||a.s(W::Fit) on:click=move|_|input.fit(area.get_untracked())><Icon name="locate-fixed"/></button>
             </div>
             {move||input.menu.get().map(|menu|view!{
                 <div class="canvas-menu-layer" on:pointerdown=move|_|input.close_menu(true)>
@@ -697,11 +937,20 @@ pub(crate) fn ActionDialog(a: App) -> impl IntoView {
 }
 
 #[component]
-pub(crate) fn Comments(a: App, comments: Vec<NodeComment>) -> impl IntoView {
+pub(crate) fn Comments(a: App, node_id: String, comments: Vec<NodeComment>) -> impl IntoView {
+    let id = StoredValue::new(node_id);
     (!comments.is_empty()).then(|| {
         view! {
-            <details class="canvas-comments">
-                <summary>{move||a.s(W::CanvasComments)}" ("{comments.len()}")"</summary>
+            <details class="canvas-comments"
+                open=move||a.canvas_comment_focus.with(|focused|focused.as_ref().is_some_and(|value|id.with_value(|i|i==value)))>
+                <summary on:click:capture=move|event:MouseEvent|{
+                    // Own the disclosure state so a native toggle cannot race a bubble click.
+                    event.prevent_default();
+                    let node=id.get_value();
+                    a.canvas_comment_focus.update(|focused|{
+                        *focused=if focused.as_ref()==Some(&node){None}else{Some(node)};
+                    });
+                }>{move||a.s(W::CanvasComments)}" ("{comments.len()}")"</summary>
                 <ul>{comments.into_iter().map(|c|view!{<li>{c.text}</li>}).collect_view()}</ul>
             </details>
         }
@@ -713,19 +962,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normal_drag_scales_and_preserves_root_boundary() {
+    fn normal_drag_can_cross_origin_and_accounts_for_viewport_auto_scroll() {
         let drag = Drag {
             id: "id".into(),
             pointer: 1,
             down: (100, 100),
+            latest: (100, 100),
+            scroll: (3000, 3000),
             origin: (15, -15),
-            base: (300, 60),
             scale: 1.5,
             changed: true,
         };
-        assert_eq!(movement(&drag, (160, 130)), (55, 5));
-        assert_eq!(movement(&drag, (160, -50)), (55, -24));
-        assert_eq!(placed(drag.base, movement(&drag, (-500, 130))), (8, 65));
+        assert_eq!(movement(&drag, (160, 130), (3000, 3000)), (55, 5));
+        assert_eq!(movement(&drag, (160, -50), (3000, 2800)), (55, -248));
+        assert_eq!(
+            placed((300, 60), movement(&drag, (-500, 130), (3000, 3000))),
+            (-85, 65)
+        );
+        assert!(edge_speed(99, 100, 500) < 0);
+        assert!(edge_speed(520, 100, 500) > 0);
+        assert_eq!(edge_speed(298, 100, 500), 0);
     }
 
     #[test]

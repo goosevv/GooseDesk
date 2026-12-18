@@ -1,8 +1,21 @@
-.canvas-map .map-grid{overflow-anchor:none}
+.canvas-map .map-grid{display:block;overflow-anchor:none;scrollbar-width:none;cursor:grab;touch-action:pan-x pan-y}
+.canvas-map .map-grid::-webkit-scrollbar{display:none}
+.canvas-map .map-grid:not(.canvas-ready) .graph-space{opacity:0}
+.canvas-map .map-grid.canvas-panning{cursor:grabbing;user-select:none}
+.canvas-map .map-grid:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
 @media(min-width:651px){.canvas-map .map-grid{max-height:calc(100dvh - 178px)}}
 .canvas-map.canvas-editable .node{cursor:grab;touch-action:none;user-select:none}
 .canvas-map .node.canvas-dragging{cursor:grabbing;z-index:2;box-shadow:0 8px 24px var(--shadow)}
 .canvas-map .branch-fold,.canvas-map .zoom{z-index:3}
+.canvas-comment-bubble{position:absolute;display:inline-flex;align-items:center;gap:4px;min-width:33px;height:21px;padding-inline:5px;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--accent);font-size:10px;line-height:1;font-variant-numeric:tabular-nums;z-index:3}
+.canvas-comment-bubble .ico{width:12px;height:12px}
+.canvas-comment-bubble:hover,.canvas-comment-bubble[aria-expanded=true]{background:var(--selected);border-color:var(--accent)}
+.desk [data-status=doing]::before{background:#32894f;box-shadow:0 0 5px 1px #32894f70}
+.desk [data-status=todo]::before{background:#b27d16;box-shadow:0 0 4px 1px #b27d164f}
+.desk [data-status=done]::before{background:#537787;box-shadow:none}
+.desk[data-theme=dark] [data-status=doing]::before{background:#75d493;box-shadow:0 0 5px 1px #75d49380}
+.desk[data-theme=dark] [data-status=todo]::before{background:#e7ba54;box-shadow:0 0 4px 1px #e7ba5460}
+.desk[data-theme=dark] [data-status=done]::before{background:#84a8b6}
 .canvas-menu-layer{position:fixed;inset:0;z-index:5}
 .canvas-menu{position:fixed;display:grid;gap:3px;width:min(228px,calc(100vw - 8px));padding:5px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 25px var(--shadow)}
 .canvas-menu button{display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 8px;text-align:left;font-size:13px;border-radius:5px}

@@ -227,3 +227,31 @@ pub async fn update_install(version: &str, token: &str) -> Result<(), Error> {
     .await
     .map(|_| ())
 }
+
+#[derive(Deserialize)]
+pub struct WindowStatus {
+    pub available: bool,
+    pub maximized: bool,
+}
+pub async fn window_status(token: &str) -> Result<WindowStatus, Error> {
+    decode(
+        Request::get("/api/window/status")
+            .header("X-GooseDesk-Window", token)
+            .send()
+            .await
+            .map_err(net)?,
+    )
+    .await
+}
+pub async fn window_action(token: &str, action: &str) -> Result<WindowStatus, Error> {
+    decode(
+        Request::post("/api/window/action")
+            .header("X-GooseDesk-Window", token)
+            .json(&serde_json::json!({"action":action}))
+            .map_err(net)?
+            .send()
+            .await
+            .map_err(net)?,
+    )
+    .await
+}

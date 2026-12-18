@@ -273,7 +273,7 @@ impl Workspace {
                 title: "GooseTV · демо".into(),
                 trees: vec![Tree {
                     id: "demo-roadmap".into(),
-                    title: "Дорожная карта".into(),
+                    title: "Основное дерево".into(),
                     nodes: [
                         (
                             "demo-root",

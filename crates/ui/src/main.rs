@@ -5,6 +5,7 @@ mod language_picker;
 mod locale;
 mod model;
 mod search;
+mod titlebar;
 mod update_control;
 mod workspace_nav;
 use icons::Icon;
@@ -51,6 +52,7 @@ struct App {
     folded: RwSignal<Vec<String>>,
     dialog: RwSignal<Option<Dialog>>,
     canvas_dialog: RwSignal<Option<canvas::NodeAction>>,
+    canvas_comment_focus: RwSignal<Option<String>>,
     ai: RwSignal<bool>,
     tab: RwSignal<&'static str>,
     exported: RwSignal<String>,
@@ -99,6 +101,7 @@ impl App {
             folded: RwSignal::new(Vec::new()),
             dialog: RwSignal::new(None),
             canvas_dialog: RwSignal::new(None),
+            canvas_comment_focus: RwSignal::new(None),
             ai: RwSignal::new(false),
             tab: RwSignal::new("markdown"),
             exported: RwSignal::new(String::new()),
@@ -547,7 +550,11 @@ fn Desk() -> impl IntoView {
                 && a.canvas_dialog.get_untracked().is_none()
                 && web_sys::window()
                     .and_then(|w| w.document())
-                    .and_then(|d| d.query_selector(".update-dialog").ok().flatten())
+                    .and_then(|d| {
+                        d.query_selector(".update-dialog,.window-confirm")
+                            .ok()
+                            .flatten()
+                    })
                     .is_none()
             {
                 event.prevent_default();
@@ -557,7 +564,7 @@ fn Desk() -> impl IntoView {
     view! {
         <div class="desk" class:sidebar-hidden=move||a.side.get() data-theme=move||if a.dark.get() {"dark"} else {"light"}>
             <aside class="sidebar" aria-label=move||a.s(W::Projects)>
-                <div class="wordmark"><img src="/logo.svg" alt=""/><span>"GooseDesk"</span></div>
+                <div class="wordmark caption-brand"><img src="/logo.svg" alt=""/><span>"GooseDesk"</span></div>
                 <div class="quiet sidebar-subtitle">{move||a.s(W::Personal)}</div>
                 <button class="search search-trigger" aria-label=move||a.s(W::OpenSearch) aria-keyshortcuts="Control+K Meta+K" on:click=move|_|a.open_finder()>
                     <Icon name="search"/><span>{move||a.s(W::Search)}</span><kbd>"Ctrl K"</kbd></button>
@@ -578,17 +585,7 @@ fn Desk() -> impl IntoView {
                 <div class="rail-bottom"><update_control::UpdateControl a/><language_picker::LanguagePicker a/></div>
             </aside>
             <main class="body">
-                <header class="appbar">
-                    <button class="icon-button" title=move||a.sidebar_label() aria-label=move||a.sidebar_label() on:click=move|_|a.side.update(|v|*v=!*v)><Icon name="panel-left-close"/></button>
-                    <span class="quiet appbar-name">{move||a.s(W::Personal)}</span><span class="bar-spacer"></span>
-                    <span class="appbar-status" role="status" aria-live="polite" aria-atomic="true">
-                        {move||a.notice.get().map(|key|view!{<Icon name="check"/><span>{a.s(key)}</span>})}
-                    </span>
-                    <button class="icon-button" title=move||a.s(W::Undo) aria-label=move||a.s(W::Undo) disabled=move||a.busy.get()||a.ws.get().is_none()||a.preview.get().is_some() on:click=move|_|a.undo()><Icon name="undo-2"/></button>
-                    <button class="icon-button" title=move||a.s(W::Theme) aria-label=move||a.s(W::Theme) on:click=move|_|a.toggle_theme()>
-                        {move|| if a.dark.get() {view!{<Icon name="sun"/>}}else{view!{<Icon name="moon"/>}}}
-                    </button>
-                </header>
+                <titlebar::Titlebar a/>
                 <Show when=move|| !a.error.get().is_empty()>
                     <div class="error" role="alert"><span>{move||a.error.get()}</span><button class="secondary" on:click=move|_|a.load()>{move||a.s(W::Retry)}</button><button class="icon-button" aria-label=move||a.s(W::Close) on:click=move|_|a.error.set(String::new())><Icon name="close"/></button></div>
                 </Show>
@@ -677,7 +674,7 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
             <div class="project-heading"><h1>{title}</h1><button class="icon-button" aria-label=move||a.s(W::RenameProject) title=move||a.s(W::RenameProject) disabled=move||a.busy.get()||a.preview.get().is_some() on:click=move|_|a.open_dialog(Dialog::RenameProject)><Icon name="pencil"/></button></div>
             <div class="actions">
                 <button class="secondary" aria-expanded=move||a.ai.get().to_string() disabled=move||a.tree.get().is_empty()
-                    on:click=move|_|{ if a.ai.get_untracked(){a.clear_preview();a.ai.set(false);a.zoom.set(100);}else{a.ai.set(true);a.zoom.set(0);a.refresh_ai();} }><Icon name="clipboard-copy"/>{move||a.s(W::Ai)}</button>
+                    on:click=move|_|{ if a.ai.get_untracked(){a.clear_preview();a.ai.set(false);}else{a.ai.set(true);a.refresh_ai();} }><Icon name="clipboard-copy"/>{move||a.s(W::Ai)}</button>
                 <button class="primary" disabled=move||a.tree.get().is_empty()||a.busy.get()||a.preview.get().is_some() on:click=move|_|a.open_dialog(Dialog::Node)><Icon name="plus"/>{move||a.s(W::NewNode)}</button>
             </div>
         </section>
@@ -753,7 +750,7 @@ fn Inspector(a: App) -> impl IntoView {
                             <div class="detail-state"><span>{move||kind(a.lang.get(), &kind_code)}</span><small data-status=status_color>{move||status(a.lang.get(),&status_code)}</small></div>
                         </div>
                         <div class="selected-next"><small class="quiet">{move||a.s(W::Next)}</small><p>{move||if next.is_empty(){a.s(W::NoDetails).into()}else{next.clone()}}</p>
-                        <span class="inspector-note">{node.notes}</span><canvas::Comments a comments=node.comments/></div>
+                        <span class="inspector-note">{node.notes}</span><canvas::Comments a node_id=node.id comments=node.comments/></div>
                         <button class="secondary" disabled=move||a.preview.get().is_some()||a.busy.get() on:click=move|_|a.open_dialog(Dialog::EditNode)><Icon name="pencil"/>{move||a.s(W::Edit)}</button>
                     }.into_any()
                 },
@@ -766,7 +763,7 @@ fn Inspector(a: App) -> impl IntoView {
 fn AiDrawer(a: App) -> impl IntoView {
     view! {
         <aside class="ai" aria-label=move||a.s(W::Ai)>
-            <div class="ai-heading"><Icon name="file-text"/><h2>{move||a.s(W::Ai)}</h2><button class="icon-button" aria-label=move||a.s(W::Close) on:click=move|_|{a.clear_preview();a.ai.set(false);a.zoom.set(100);} disabled=move||a.busy.get()><Icon name="close"/></button></div>
+            <div class="ai-heading"><Icon name="file-text"/><h2>{move||a.s(W::Ai)}</h2><button class="icon-button" aria-label=move||a.s(W::Close) on:click=move|_|{a.clear_preview();a.ai.set(false);} disabled=move||a.busy.get()><Icon name="close"/></button></div>
             <div class="ai-tabs">
                 { [("markdown",None),("prompt",Some(W::Prompt)),("changes",Some(W::Changes)),("patch",Some(W::Patch)),("checkpoints",Some(W::Checkpoints))].into_iter().map(|(id,label)|view!{
                     <button class:current=move||a.tab.get()==id disabled=move||a.busy.get()

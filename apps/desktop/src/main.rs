@@ -1,11 +1,15 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+#[cfg(target_os = "windows")]
+mod caption;
 #[cfg(any(target_os = "windows", test))]
 mod nav;
 #[cfg(target_os = "windows")]
 mod update;
 #[cfg(any(target_os = "windows", test))]
 mod update_verify;
+#[cfg(any(target_os = "windows", test))]
+mod window_policy;
 #[cfg(target_os = "windows")]
 mod windows;
 

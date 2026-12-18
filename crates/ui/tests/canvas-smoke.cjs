@@ -38,9 +38,22 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     const node=id=>page.locator('#canvas-node-'+id);
     const tv=node('demo-tv'), android=node('demo-mobile');
     await tv.waitFor();
+    const paint=()=>page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
     const box=async loc=>{const b=await loc.boundingBox();assert.ok(b);return b;};
     const W=()=>page.request.get(url+'/api/workspace').then(r=>r.json());
     const state=async id=>(await W()).projects[0].trees[0].nodes.find(n=>n.id===id);
+    const grid=page.locator('.map-grid');
+    await page.locator('.map-grid.canvas-ready').waitFor();
+    assert.equal(await page.locator('.graph-root').count(),0);
+    assert.equal(await page.locator('.connection').count(),4,'Only actual parent edges are drawn');
+    const statusDot=async locator=>locator.locator('[data-status]').evaluate(el=>{
+      const dot=getComputedStyle(el,'::before');
+      return {color:dot.backgroundColor,shadow:dot.boxShadow,label:el.textContent};
+    });
+    const doing=await statusDot(tv), planned=await statusDot(android);
+    assert.equal(doing.label,'В работе');assert.equal(planned.label,'В планах');
+    assert.notEqual(doing.color,planned.color);assert.notEqual(doing.shadow,'none');assert.notEqual(planned.shadow,'none');
+    console.log('real roots only, green glow and amber planned indicators retain text');
     await android.click();
     const before=await box(tv);
     const edgeBefore=await page.locator('.connection').evaluateAll(es=>es.map(e=>e.getAttribute('d')));
@@ -66,6 +79,7 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     // The application must hold the current scale rather than shrink away from the pointer.
     const far=node('demo-resume');
     await page.locator('.zoom button').last().click();
+    await paint();
     const fitZoom=await page.locator('.zoom-number').textContent();
     const right=await box(far);
     await page.mouse.move(right.x+25,right.y+21);await page.mouse.down();
@@ -74,7 +88,6 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
 
 
     // First zoom near centre, then choose a top-offset node once both axes can scroll.
-    const grid=page.locator('.map-grid');
     const g=await box(grid);
     await page.mouse.move(g.x+g.width*.55,g.y+g.height*.45);
     for(let i=0;i<5;i++){await page.mouse.wheel(0,-120);await page.waitForTimeout(45);}
@@ -92,7 +105,19 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     await page.mouse.move(50,100);await page.mouse.wheel(0,120);await page.waitForTimeout(140);
     assert.equal(await page.locator('.zoom-number').textContent(),z);
     await page.locator('.zoom-number').click();
+    await paint();
     console.log('anchored wheel zoom and outside canvas isolation passed');
+
+    const gpan=await box(grid);
+    const grab={x:gpan.x+gpan.width-110,y:gpan.y+gpan.height-125};
+    const oldScroll=await grid.evaluate(el=>[el.scrollLeft,el.scrollTop]);
+    const oldNodeStyle=await tv.getAttribute('style');
+    await page.mouse.move(grab.x,grab.y);await page.mouse.down();
+    await page.mouse.move(grab.x-52,grab.y-41,{steps:5});await page.mouse.up();
+    const newScroll=await grid.evaluate(el=>[el.scrollLeft,el.scrollTop]);
+    assert.deepEqual(newScroll.map((v,i)=>v-oldScroll[i]),[52,41]);
+    assert.equal(await tv.getAttribute('style'),oldNodeStyle);
+    console.log('blank canvas pans without moving nodes in tree coordinates');
 
     await tv.click({button:'right'});
     const menu=page.getByRole('menu');
@@ -102,8 +127,18 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
     assert.equal((await state('demo-tv')).comments[0].text,'Настоящий комментарий для QA');
-    await page.locator('.canvas-comments summary').click();
+    const bubble=page.getByRole('button',{name:'Комментарии: 1',exact:true});
+    await bubble.click();
+    await page.locator('details.canvas-comments[open]').waitFor();
     await page.getByText('Настоящий комментарий для QA',{exact:true}).waitFor();
+    await page.locator('.canvas-comments summary').click();
+    await page.locator('details.canvas-comments[open]').waitFor({state:'hidden'});
+    await bubble.press('Enter');
+    await page.locator('details.canvas-comments[open]').waitFor();
+    for(const format of ['markdown','prompt','changes']){
+       const exported=await page.request.get(url+'/api/export?project_id=demo-goosetv&tree_id=demo-roadmap&format='+format);
+       assert.ok(exported.ok());assert.ok(!(await exported.text()).includes('Настоящий комментарий для QA'));
+    }
     await tv.focus(); await page.keyboard.press('Shift+F10');
     await menu.waitFor(); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-0');
     await page.keyboard.press('ArrowDown'); await page.waitForFunction(()=>document.activeElement.id==='canvas-menu-1');
@@ -146,8 +181,40 @@ const server=spawn(binary,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GO
     await page.mouse.down();await page.mouse.move(previewBox.x+70,previewBox.y+25,{steps:4});await page.mouse.up();
     const afterPreviewBox=await box(tv);
     assert.equal(Math.round(afterPreviewBox.x),Math.round(previewBox.x));
-    assert.deepEqual(errors,[]);
     console.log('preview guards and no console errors');
+    await page.getByRole('button',{name:'Отмена',exact:true}).click();
+    await page.getByRole('button',{name:'Для ИИ',exact:true}).click();
+    await page.locator('.zoom button').last().click();
+    await paint();
+    const start=await box(tv);
+    const edge=await box(grid);
+    const getY=async()=>tv.evaluate(el=>parseInt(el.style.top,10));
+    const firstY=await getY();
+    await page.mouse.move(start.x+24,start.y+25);await page.mouse.down();
+    await page.mouse.move(start.x+20,edge.y+4,{steps:6});
+    await page.waitForFunction(y=>parseInt(document.querySelector('#canvas-node-demo-tv').style.top,10)<Math.min(-60,y-200),firstY);
+    await page.mouse.up();
+    const highY=await getY();
+    const raised=await box(tv);
+    await page.mouse.move(raised.x+24,Math.max(edge.y+5,raised.y+26));await page.mouse.down();
+    await page.mouse.move(raised.x+25,edge.y+edge.height-6,{steps:12});
+    await page.waitForFunction(y=>parseInt(document.querySelector('#canvas-node-demo-tv').style.top,10)>y+1000,highY);
+    await page.mouse.up();
+    assert.equal((await state('demo-tv')).parent_id,'demo-root');
+    const multi=await W();
+    multi.projects[0].trees[0].nodes.push({id:'qa-root-two',parent_id:null,title:'Независимая ветка',kind:'task',status:'done',notes:'',next_step:'',comments:[]});
+    const write=await page.request.put(url+'/api/workspace',{data:multi});
+    assert.ok(write.ok());
+    await page.reload();
+    await page.locator('.map-grid.canvas-ready').waitFor();
+    await page.locator('.zoom button').last().click();
+    await paint();
+    await node('qa-root-two').waitFor();
+    assert.equal(await page.locator('.graph-root').count(),0);
+    assert.equal(await page.locator('.connection').count(),4,'New top-level node has no fake parent edge');
+    assert.notEqual((await statusDot(node('qa-root-two'))).color,planned.color);
+    assert.deepEqual(errors,[]);
+    console.log('vertical edge auto-scroll passes original origin/bottom, plus independent root and quiet done state');
   } finally{await browser.close();}
 })().catch(e=>{console.error(e.stack||e);process.exitCode=1;}).finally(async()=>{
   if(server.exitCode===null && server.pid){server.kill();await once(server,'exit');}
