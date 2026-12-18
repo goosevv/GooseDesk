@@ -210,6 +210,7 @@ async function dragTo(page, source, target, side='before') {
     for (const [lang,label] of [['ru','Переместить выше'],['uk','Перемістити вище']]) {
       await page2.locator('#goosedesk-language-trigger').click();
       await page2.locator('#goosedesk-language-'+lang).click();
+      await page2.waitForFunction(l=>document.documentElement.lang===l&&document.activeElement?.id==='goosedesk-language-trigger',lang);
       await row(page2,'b').press('Shift+F10');
       await page2.getByRole('menuitem',{name:label,exact:true}).waitFor();
       await page2.keyboard.press('Escape');

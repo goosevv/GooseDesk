@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Видно весь проект и понятно, за что взяться дальше.</strong><br>Разложите цели, идеи и задачи на карте. Передайте ИИ одну ветку или оставьте весь план у себя на устройстве.</p>
 
-<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/latest">Скачать для Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux">macOS и Linux</a> · <a href="#установка">Установка</a> · <a href="#работа-с-ии">Работа с ИИ</a> · <a href="#сборка-из-исходников">Сборка из исходников</a></p>
+<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/latest">Скачать для Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.12-macos-linux">macOS и Linux</a> · <a href="#установка">Установка</a> · <a href="#работа-с-ии">Работа с ИИ</a> · <a href="#сборка-из-исходников">Сборка из исходников</a></p>
 
 <p align="center"><a href="docs/media/goosedesk-demo-ru.mp4"><img src="docs/media/goosedesk-demo-ru.webp" alt="Включить 25-секундное демо на русском: план запуска на тёмной карте GooseDesk." width="960"></a><br><a href="docs/media/goosedesk-demo-ru.mp4">Смотреть на русском · 25 секунд · MP4 без звука</a></p>
 
@@ -17,9 +17,9 @@
 
 **О версиях:** открытие задач в Claude Code, экспорт PNG и создание карточки правым кликом по пустой карте доступны с **0.6.9**.
 
-**macOS (13+).** Один архив для Apple silicon и Intel. У сборки нет подписи Developer ID и нотарификации Apple. [Скачать для macOS](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux) · [Сборка из исходников](scripts/macos/README.md).
+**macOS (13+).** Один архив для Apple silicon и Intel. У сборки нет подписи Developer ID и нотарификации Apple. [Скачать для macOS](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.12-macos-linux) · [Сборка из исходников](scripts/macos/README.md).
 
-**Linux (Ubuntu 24.04 x64).** Установите пакет `.deb` через пакетный менеджер. [Скачать для Linux](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.11-macos-linux) · [Сборка из исходников](scripts/linux/README.md).
+**Linux (Ubuntu 24.04 x64).** Установите пакет `.deb` через пакетный менеджер. [Скачать для Linux](https://github.com/goosevv/GooseDesk/releases/tag/v0.6.12-macos-linux) · [Сборка из исходников](scripts/linux/README.md).
 
 В обеих версиях есть перенос пространства, экспорт Markdown и PNG и открытие черновика в поддерживаемом настольном Codex или Claude Code. Обновление из приложения пока доступно только на Windows.
 
