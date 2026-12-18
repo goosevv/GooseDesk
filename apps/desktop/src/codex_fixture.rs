@@ -125,25 +125,75 @@ fn fake_cli_interruption_and_output_are_bounded() {
     assert!(began.elapsed() < Duration::from_secs(5));
 }
 
-#[test]
-fn snapshot_contains_no_other_cards_or_private_notes() {
-    let req = fixture();
-    let ws: goosedesk_core::Workspace=serde_json::from_value(serde_json::json!({
+fn sample_workspace(description: &str) -> goosedesk_core::Workspace {
+    serde_json::from_value(serde_json::json!({
         "revision":23,"projects":[{"id":"p","title":"Project","trees":[{"id":"t","title":"Tree","nodes":[
-        {"id":"n","parent_id":null,"title":"Selected","kind":"task","status":"doing","next_step":"OK",
-        "notes":"internal notes","comments":[{"id":"c","text":"private comment"}]},
-        {"id":"s","parent_id":null,"title":"unrelated sibling","kind":"idea","status":"todo"},
+        {"id":"n","parent_id":null,"title":"Кодревью 18.12","kind":"task","status":"doing",
+        "next_step":"Запусти тести","notes":description,
+        "comments":[{"id":"c","text":"private comment"}]},
+        {"id":"s","parent_id":null,"title":"unrelated sibling","notes":"unrelated note","kind":"idea","status":"todo"},
         {"id":"child","parent_id":"n","title":"child branch","kind":"task","status":"todo"}
-    ]}]}]})).unwrap();
-    let card = super::scoped_card(&ws, &req.scope).unwrap();
-    assert!(card.prompt.contains("Selected") && card.prompt.contains("OK"));
-    for hidden in [
-        "unrelated sibling",
-        "child branch",
-        "private comment",
-        "internal notes",
-    ] {
-        assert!(!card.prompt.contains(hidden));
+    ]}]}]})).unwrap()
+}
+
+#[test]
+fn snapshot_has_selected_card_description_but_no_other_cards_or_comments() {
+    let description = "Перевір вікна й оновлення.\nКритерій: обидві теми, шлях C:\\Repo & тести.";
+    let mut req = fixture();
+    for lang in ["ru", "uk", "en"] {
+        req.scope.lang = lang.into();
+        let card = super::scoped_card(&sample_workspace(description), &req.scope).unwrap();
+        let (instruction, data) = card.prompt.split_once("\n\n").unwrap();
+        let (rename, act) = match lang {
+            "ru" => ("Назови чат точно как title", "Выполни task"),
+            "uk" => ("Назви чат точно як title", "Виконай task"),
+            _ => ("Use title as the exact chat name", "Carry out task"),
+        };
+        assert!(instruction.contains(rename) && instruction.contains(act));
+        // Ordinary local tasks should still open as a filled Desktop draft.
+        assert!(
+            crate::desktop_handoff::DesktopLink::new(
+                Path::new(r"C:\Projects\GooseDesk"),
+                &card.prompt,
+                crate::desktop_handoff::DesktopMode::Draft
+            )
+            .is_ok()
+        );
+        let fields: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert_eq!(
+            fields,
+            serde_json::json!({
+                "title":"Кодревью 18.12", "task":description
+            })
+        );
+        for hidden in [
+            "unrelated sibling",
+            "unrelated note",
+            "child branch",
+            "private comment",
+        ] {
+            assert!(!card.prompt.contains(hidden));
+        }
+        assert_eq!(card.revision, 23);
+        let empty = super::scoped_card(&sample_workspace(""), &req.scope).unwrap();
+        assert!(empty.prompt.contains("\"task\": \"\""));
     }
-    assert_eq!(card.revision, 23);
+}
+
+#[test]
+fn large_card_description_survives_manual_desktop_handoff() {
+    use crate::desktop_handoff::{DesktopLink, DesktopMode};
+    // JSON escapes valid but awkward control characters. No silent clipping.
+    let description = "🙂Ж".repeat(4000) + &"\u{1}".repeat(8000) + "\u{007f}\u{0085}";
+    let req = fixture();
+    let card = super::scoped_card(&sample_workspace(&description), &req.scope).unwrap();
+    let (_, fields) = card.prompt.split_once("\n\n").unwrap();
+    let fields: serde_json::Value = serde_json::from_str(fields).unwrap();
+    assert_eq!(fields["task"], description);
+    let path = Path::new(r"C:\Repo");
+    assert!(matches!(
+        DesktopLink::new(path, &card.prompt, DesktopMode::Draft),
+        Err("desktop_link_too_long")
+    ));
+    assert!(DesktopLink::new(path, &card.prompt, DesktopMode::FolderOnly).is_ok());
 }

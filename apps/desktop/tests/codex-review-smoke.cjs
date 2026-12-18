@@ -26,18 +26,19 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
     assert.equal(await plain.locator('#form').isVisible(),false);
     await plain.close();
 
+    const seeded=JSON.stringify({title:'Кодревью 18.12',task:'Проверь окна и обновление.\nОтдельно проверь обе темы.'},null,2);
     for (const lang of ['ru','uk','en']) {
       const page=await browser.newPage({viewport:{width:520,height:490}});
       page.setDefaultTimeout(5000);
       const errors=[]; page.on('pageerror',e=>errors.push(e.message));
-      await page.addInitScript(({lang})=>{
+      await page.addInitScript(({lang,seeded})=>{
         window.calls=[];
         const signedIn=lang==='en';
         const state={
           lang,dark:lang!=='en',folder:null,folder_invalid:false,run_enabled:signedIn,
           cli:signedIn?'C:\\Verified Package\\bin\\codex.exe':null,cli_version:'0.179.0',
           models:signedIn?['mock-sol','mock-nova']:[],default_model:signedIn?'mock-sol':null,
-          card:{project:'Test Project',tree:'Tree',title:'Card',revision:42,prompt:'Initial “тест”'},
+          card:{project:'Test Project',tree:'Tree',title:'Card',revision:42,prompt:seeded},
           busy:false
         };
         let approved;
@@ -71,21 +72,29 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
           }
           throw Error('Unknown command');
         }};
-      },{lang});
+      },{lang,seeded});
       await page.goto(url);
       await page.locator('#form').waitFor();
       assert.equal(await page.locator('html').getAttribute('lang'),lang);
       assert.equal(await page.locator('html').evaluate(e=>e.classList.contains('dark')),lang!=='en');
-      assert.equal(await page.locator('#prompt').inputValue(),'Initial “тест”');
+      assert.equal(await page.locator('#prompt').inputValue(),seeded);
       const selectTarget=(target)=>page.locator('input[name=codex-target][value='+target+']').evaluate(e=>e.click());
       assert.equal(await page.locator('input[value=desktop]').isChecked(),true);
       assert.match(await page.locator('#folder-guide').textContent(),/\.git[\s\S]*git init/);
       assert.equal(await page.locator('#cli-options').isVisible(),false);
       assert.equal(await page.locator('#approve').isEnabled(),false);
       await page.locator('#pick').click();
-      assert.equal(await page.locator('#prompt').inputValue(),'Initial “тест”');
+      assert.equal(await page.locator('#prompt').inputValue(),seeded);
       assert.equal(await page.locator('#approve').isEnabled(),true);
       assert.equal(await page.locator('body').evaluate(e=>e.scrollWidth<=innerWidth),true);
+      await page.locator('#approve').click();
+      await page.getByRole('dialog').waitFor();
+      assert.equal(await page.locator('#confirm-prompt').textContent(),seeded);
+      assert.deepEqual(await page.evaluate(()=>window.calls.filter(([type])=>type==='codex_prepare_desktop').at(-1)[1]),
+        {draft:{revision:42,prompt:seeded,folder_only:false}});
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(()=>window.calls.some(([type])=>type==='codex_cancel'));
+
       const clean='Literal <strong>none</strong> & Unicode «ціль»\nnext line';
       await page.locator('#prompt').fill(clean);
       await page.locator('#approve').click();
@@ -97,7 +106,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
         {draft:{revision:42,prompt:clean,folder_only:false}});
       assert.ok(!(await page.evaluate(()=>window.calls)).some(([type])=>type==='codex_start_desktop'));
       await page.keyboard.press('Escape');
-      await page.waitForFunction(()=>window.calls.some(([type])=>type==='codex_cancel'));
+      await page.waitForFunction(()=>window.calls.filter(([type])=>type==='codex_cancel').length===2);
       await page.locator('#approve').click();
       await page.locator('#start').click();
       await page.locator('#handoff').waitFor();
@@ -131,12 +140,12 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
       }
       await selectTarget('cli');
       assert.equal(await page.locator('#cli-options').isVisible(),true);
-      await page.locator('#prompt').fill('Initial “тест”');
+      await page.locator('#prompt').fill(seeded);
 
       if (lang!=='en') {
         assert.equal(await page.locator('#approve').isEnabled(),false);
         await page.locator('#select-draft').click();
-        assert.equal(await page.locator('#prompt').evaluate(el=>el.selectionEnd-el.selectionStart),'Initial “тест”'.length);
+        assert.equal(await page.locator('#prompt').evaluate(el=>el.selectionEnd-el.selectionStart),seeded.length);
         assert.equal(await page.locator('#handoff').isVisible(),false);
       } else {
         const literal='Literal <strong>none</strong> & Unicode «ціль»\nnext line';
@@ -149,7 +158,7 @@ const { chromium } = require(process.env.GOOSEDESK_TEST_PLAYWRIGHT || 'playwrigh
         assert.match(await page.getByRole('dialog').textContent(),/does not submit/i);
         assert.ok(!(await page.evaluate(()=>window.calls)).some(([type])=>type==='codex_start'));
         await page.keyboard.press('Escape');
-        await page.waitForFunction(()=>window.calls.filter(([type])=>type==='codex_cancel').length===2);
+        await page.waitForFunction(()=>window.calls.filter(([type])=>type==='codex_cancel').length===3);
         await page.locator('#task-model').selectOption(':cli');
         await page.locator('#approve').click();
         assert.match(await page.locator('#confirm-model').textContent(),/Codex CLI settings/);
