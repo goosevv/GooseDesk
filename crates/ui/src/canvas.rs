@@ -681,9 +681,17 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         let b = area.get();
         (b.right - b.left).max(1)
     };
-    input
-        .grid
-        .on_load(move |_| frame(move || input.initial_camera(area.get_untracked())));
+    input.grid.on_load(move |grid| {
+        frame(move || {
+            // Rapid tree/preview switches may unmount this graph before its first frame.
+            // Do not evaluate the memo or touch its reactive state after disposal.
+            if grid.is_connected()
+                && let Some(bounds) = area.try_get_untracked()
+            {
+                input.initial_camera(bounds);
+            }
+        });
+    });
     view! {
         <section class="map-area canvas-map" class:canvas-editable=move||!a.busy.get()&&a.preview.get().is_none()>
             <div class="map-grid" node_ref=input.grid tabindex="0" aria-label=move||a.s(W::Map)

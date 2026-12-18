@@ -1,5 +1,7 @@
+mod ai_preview;
 mod api;
 mod canvas;
+mod daily;
 mod icons;
 mod language_picker;
 mod locale;
@@ -25,6 +27,7 @@ enum Dialog {
     RenameTree,
     Node,
     EditNode,
+    QuickChild,
 }
 #[derive(Copy, Clone)]
 struct App {
@@ -40,6 +43,7 @@ struct App {
     dark: RwSignal<bool>,
     side: RwSignal<bool>,
     finder: RwSignal<bool>,
+    daily_open: RwSignal<bool>,
     finder_query: RwSignal<String>,
     finder_active: RwSignal<usize>,
     branch_scope: RwSignal<bool>,
@@ -89,6 +93,7 @@ impl App {
             dark: RwSignal::new(setting("goosedesk.theme").as_deref() == Some("dark")),
             side: RwSignal::new(false),
             finder: RwSignal::new(false),
+            daily_open: RwSignal::new(false),
             finder_query: RwSignal::new(String::new()),
             finder_active: RwSignal::new(0),
             branch_scope: RwSignal::new(false),
@@ -215,6 +220,13 @@ impl App {
         spawn_local(async move {
             match api::save(workspace).await {
                 Ok(saved) => {
+                    let quick_child = self.dialog.get_untracked() == Some(Dialog::QuickChild);
+                    if quick_child {
+                        let parent = self.node.get_untracked();
+                        self.folded
+                            .update(|folded| folded.retain(|id| id != &parent));
+                        self.list.set(false);
+                    }
                     if let Some((p, t, n)) = select {
                         self.project.set(p);
                         self.tree.set(t);
@@ -225,6 +237,9 @@ impl App {
                         canvas::close_action(self);
                     } else {
                         self.close_dialog();
+                    }
+                    if quick_child {
+                        focus_after_render(".node.selected");
                     }
                     self.notify(W::Saved);
                     if self.ai.get_untracked() && self.tab.get_untracked() != "patch" {
@@ -508,6 +523,9 @@ impl App {
         })
     }
     fn open_dialog(self, mode: Dialog) {
+        if mode == Dialog::QuickChild {
+            self.error.set(String::new());
+        }
         self.dialog.set(Some(mode));
         focus_after_render(".modal input[name=title]");
     }
@@ -518,7 +536,8 @@ impl App {
             Some(Dialog::Tree) => ".tree-controls button:last-child",
             Some(Dialog::RenameTree) => ".tree-controls button:first-of-type",
             Some(Dialog::Node) => ".actions .primary",
-            Some(Dialog::EditNode) => ".inspector button",
+            Some(Dialog::EditNode) => ".inspector-edit",
+            Some(Dialog::QuickChild) => ".quick-child-trigger",
             None => ".appbar button",
         };
         self.dialog.set(None);
@@ -548,6 +567,7 @@ fn Desk() -> impl IntoView {
                 && (event.key().eq_ignore_ascii_case("k") || event.code() == "KeyK")
                 && a.dialog.get_untracked().is_none()
                 && a.canvas_dialog.get_untracked().is_none()
+                && !a.daily_open.get_untracked()
                 && web_sys::window()
                     .and_then(|w| w.document())
                     .and_then(|d| {
@@ -568,6 +588,7 @@ fn Desk() -> impl IntoView {
                 <div class="quiet sidebar-subtitle">{move||a.s(W::Personal)}</div>
                 <button class="search search-trigger" aria-label=move||a.s(W::OpenSearch) aria-keyshortcuts="Control+K Meta+K" on:click=move|_|a.open_finder()>
                     <Icon name="search"/><span>{move||a.s(W::Search)}</span><kbd>"Ctrl K"</kbd></button>
+                <daily::Trigger a/>
                 <div class="rail-heading"><span>{move||a.s(W::Projects)}</span><button class="icon-button" title=move||a.s(W::NewProject) aria-label=move||a.s(W::NewProject)
                     disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/></button></div>
                 <nav class="project-links">{move||{
@@ -601,7 +622,9 @@ fn Desk() -> impl IntoView {
                     }
                 }}
             </main>
-            <Show when=move||a.dialog.get().is_some()><DialogView a/></Show>
+            <Show when=move||a.dialog.get().is_some_and(|d|d!=Dialog::QuickChild)><DialogView a/></Show>
+            <Show when=move||a.dialog.get()==Some(Dialog::QuickChild)><daily::QuickChild a/></Show>
+            <Show when=move||a.daily_open.get()><daily::DailyDialog a/></Show>
             <Show when=move||a.canvas_dialog.get().is_some()><canvas::ActionDialog a/></Show>
             <Show when=move||a.finder.get()><workspace_nav::Finder a/></Show>
         </div>
@@ -751,7 +774,13 @@ fn Inspector(a: App) -> impl IntoView {
                         </div>
                         <div class="selected-next"><small class="quiet">{move||a.s(W::Next)}</small><p>{move||if next.is_empty(){a.s(W::NoDetails).into()}else{next.clone()}}</p>
                         <span class="inspector-note">{node.notes}</span><canvas::Comments a node_id=node.id comments=node.comments/></div>
-                        <button class="secondary" disabled=move||a.preview.get().is_some()||a.busy.get() on:click=move|_|a.open_dialog(Dialog::EditNode)><Icon name="pencil"/>{move||a.s(W::Edit)}</button>
+                        <div class="inspector-node-actions">
+                            <button class="secondary quick-child-trigger" disabled=move||a.preview.get().is_some()||a.busy.get()
+                                title=move||a.s(W::QuickChild) aria-label=move||a.s(W::QuickChild)
+                                on:click=move|_|a.open_dialog(Dialog::QuickChild)><Icon name="plus"/><span>{move||a.s(W::QuickChildShort)}</span></button>
+                            <button class="secondary inspector-edit" disabled=move||a.preview.get().is_some()||a.busy.get()
+                                on:click=move|_|a.open_dialog(Dialog::EditNode)><Icon name="pencil"/>{move||a.s(W::Edit)}</button>
+                        </div>
                     }.into_any()
                 },
                 None=>view!{<p class="quiet">{move||a.s(W::SelectNode)}</p>}.into_any()
@@ -783,14 +812,7 @@ fn AiDrawer(a: App) -> impl IntoView {
                         <button class="secondary" disabled=move||a.busy.get()||a.patch.with(|s|s.trim().is_empty()) on:click=move|_|a.review(false)>{move||a.s(W::Preview)}</button>
                         <button class="primary" disabled=move||a.busy.get()||a.preview.get().is_none() on:click=move|_|a.review(true)>{move||a.s(W::Apply)}</button>
                     </div>
-                    {move||a.preview.get().map(|v|{
-                        let changes=match a.lang.get(){
-                            Lang::En if !v.changes_en.is_empty()=>v.changes_en,
-                            Lang::Uk if !v.changes_uk.is_empty()=>v.changes_uk,
-                            _=>v.changes,
-                        };
-                        view!{<ul class="changes">{changes.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
-                    })}
+                    <ai_preview::PreviewChanges a/>
                 }.into_any()
             } else {
                 view!{
@@ -813,6 +835,7 @@ fn dialog_title(dialog: Dialog) -> W {
         Dialog::RenameTree => W::RenameTree,
         Dialog::Node => W::NewNode,
         Dialog::EditNode => W::Edit,
+        Dialog::QuickChild => W::QuickChild,
     }
 }
 fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
@@ -846,6 +869,7 @@ fn submit(a: App, dialog: Dialog, event: web_sys::SubmitEvent) {
         nodes: Vec::new(),
     };
     let select = match dialog {
+        Dialog::QuickChild => return,
         Dialog::Project => {
             let tr = tree(a.label(W::DefaultTree).into());
             let key = tr.id.clone();

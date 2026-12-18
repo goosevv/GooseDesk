@@ -73,7 +73,7 @@ impl App {
                 .with_untracked(|w| w.as_ref().map(|w| search(w, &q, 25)).unwrap_or_default())
         }
     }
-    fn reveal(self, hit: SearchHit) {
+    pub(super) fn reveal(self, hit: SearchHit) {
         self.finder.set(false);
         self.clear_preview();
         match hit.tree_id {
@@ -143,9 +143,16 @@ impl App {
         (self.branch_scope.get_untracked() && !id.is_empty()).then_some(id)
     }
     pub(super) fn clear_preview(self) {
-        self.preview.set(None);
-        self.preview_scope.set(None);
-        self.checkpoint.set(None);
+        // Typing in an unpreviewed draft must not rebuild the whole graph on every input.
+        if self.preview.with_untracked(Option::is_some) {
+            self.preview.set(None);
+        }
+        if self.preview_scope.with_untracked(Option::is_some) {
+            self.preview_scope.set(None);
+        }
+        if self.checkpoint.with_untracked(Option::is_some) {
+            self.checkpoint.set(None);
+        }
     }
     fn set_scope(self, branch: bool) {
         if self.preview.with_untracked(|v| v.is_some()) || self.busy.get_untracked() {
