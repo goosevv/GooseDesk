@@ -8,7 +8,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GOOSEDESK_RUNNER_TYPE -ne 'github-ho
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class GooseDeskQAPointer {
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
     [DllImport("user32.dll")] static extern IntPtr WindowFromPhysicalPoint(Point p);
@@ -16,6 +18,33 @@ public static class GooseDeskQAPointer {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] static extern bool SetPhysicalCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    delegate bool EachWindow(IntPtr hwnd, IntPtr arg);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow f, IntPtr arg);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder value, int size);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder value, int size);
+    public sealed class DialogHit {
+        public IntPtr Handle;
+        public bool ExactTitle, ExactOwner, DialogClass;
+    }
+    public static DialogHit[] Dialogs(IntPtr owner, uint expectedPid, string[] titles) {
+        var found = new List<DialogHit>();
+        EnumWindows(delegate(IntPtr hwnd, IntPtr arg) {
+            uint actualPid;
+            if (hwnd == owner || !IsWindowVisible(hwnd) || GetWindowThreadProcessId(hwnd, out actualPid) == 0 || actualPid != expectedPid) return true;
+            var windowClass = new StringBuilder(64);
+            GetClassName(hwnd, windowClass, windowClass.Capacity);
+            var caption = new StringBuilder(128);
+            GetWindowText(hwnd, caption, caption.Capacity);
+            bool exactOwner = GetWindow(hwnd, 4) == owner; // GW_OWNER
+            bool exactTitle = Array.IndexOf(titles, caption.ToString()) >= 0;
+            bool dialogClass = windowClass.ToString() == "#32770";
+            if (exactOwner || exactTitle || dialogClass) found.Add(new DialogHit { Handle=hwnd, ExactTitle=exactTitle, ExactOwner=exactOwner, DialogClass=dialogClass });
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
     static bool Hit(Point p, IntPtr window, uint expectedPid) {
         IntPtr hit = WindowFromPhysicalPoint(p);
         uint actualPid;
@@ -110,20 +139,46 @@ try {
     Buttons $main | Where-Object { $_.Current.Name -in @('Текст Markdown (.md)','Markdown text (.md)') } | Select-Object -First 1
   }
   Click-NativeUI $export $main $proc.Id
-  $owner = [System.Windows.Automation.PropertyCondition]::new(
-    [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id)
-  $dialog = Wait-ForUI 'real GooseDesk Save As window owned by the app process' {
-    $desktop.FindAll($children,$owner) | Where-Object {
-      $_.Current.Name -in @('Сохранить файл GooseDesk','Зберегти файл GooseDesk','Save GooseDesk export')
-    } | Select-Object -First 1
+  [string[]]$titles = @('Сохранить файл GooseDesk','Зберегти файл GooseDesk','Save GooseDesk export')
+  $mainHwnd = [IntPtr]::new($main.Current.NativeWindowHandle)
+  $known = @{
+    preparing = @('Подготовка файла…','Підготовка файлу…','Preparing download…')
+    save_failed = @('Не удалось сохранить файл','Не вдалося зберегти файл','Could not save the file')
+    api_failed = @('Не удалось скачать дерево','Не вдалося завантажити дерево','Could not download the tree')
+    cancelled = @('Сохранение отменено','Збереження скасовано','Save cancelled')
+    markdown_still_visible = @('Текст Markdown (.md)','Markdown text (.md)')
+  }
+  $diag = @{ last = '' }
+  $dialog = Wait-ForUI 'native owned Save As and its exact title' {
+    $hits = @([GooseDeskQAPointer]::Dialogs($mainHwnd,[uint32]$proc.Id,$titles))
+    $candidate = $hits | Where-Object { $_.ExactOwner -and $_.ExactTitle -and $_.DialogClass } | Select-Object -First 1
+    if ($candidate) {
+      Write-Host 'Observed exact same-PID native Save As, with ownership verified.'
+      return [System.Windows.Automation.AutomationElement]::FromHandle($candidate.Handle)
+    }
+    $state = @()
+    foreach ($el in $main.FindAll($descendants,$any)) {
+      $info = $el.Current
+      if ($info.IsOffscreen -or !$info.Name) { continue }
+      foreach ($stage in $known.Keys) {
+        foreach ($label in $known[$stage]) {
+          if ($info.Name.StartsWith($label,[StringComparison]::Ordinal)) { $state += $stage; break }
+        }
+      }
+    }
+    $summary = 'owned=' + @($hits | Where-Object { $_.ExactOwner }).Count + '; exactTitle=' + @($hits | Where-Object { $_.ExactTitle }).Count + '; classDialog=' + @($hits | Where-Object { $_.DialogClass }).Count + '; ui=' + (($state | Sort-Object -Unique) -join ',')
+    if ($summary -ne $diag.last) { $diag.last = $summary; Write-Host "Save As diagnostic: $summary" }
+    if ($state -contains 'save_failed' -or $state -contains 'api_failed' -or $state -contains 'cancelled') {
+      throw "Markdown action reached a terminal UI state before the observed modal: $summary"
+    }
   }
   $cancel = Wait-ForUI 'Save As Cancel button' {
     Buttons $dialog | Where-Object { $_.Current.AutomationId -eq '2' -or $_.Current.Name -in @('Cancel','Отмена','Скасувати') } | Select-Object -First 1
   }
   Click-NativeUI $cancel $dialog $proc.Id
   $null = Wait-ForUI 'closed native dialog' {
-    $visible = @($desktop.FindAll($children,$owner) | Where-Object {
-      $_.Current.Name -in @('Сохранить файл GooseDesk','Зберегти файл GooseDesk','Save GooseDesk export')
+    $visible = @([GooseDeskQAPointer]::Dialogs($mainHwnd,[uint32]$proc.Id,$titles) | Where-Object {
+      $_.ExactOwner -and $_.ExactTitle -and $_.DialogClass
     })
     $visible.Count -eq 0 -and $main.Current.IsEnabled
   }
