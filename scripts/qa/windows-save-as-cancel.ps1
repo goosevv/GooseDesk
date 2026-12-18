@@ -6,6 +6,32 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GOOSEDESK_RUNNER_TYPE -ne 'github-ho
   throw 'Fresh GitHub-hosted Windows x64 runner required.'
 }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class GooseDeskQAPointer {
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPhysicalPoint(Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool SetPhysicalCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    static bool Hit(Point p, IntPtr window, uint expectedPid) {
+        IntPtr hit = WindowFromPhysicalPoint(p);
+        uint actualPid;
+        return hit != IntPtr.Zero && GetAncestor(hit, 2) == window &&
+            GetWindowThreadProcessId(window, out actualPid) != 0 && actualPid == expectedPid;
+    }
+    public static bool Click(int x, int y, IntPtr window, uint expectedPid) {
+        Point p = new Point { X = x, Y = y };
+        if (window == IntPtr.Zero || !Hit(p, window, expectedPid) || !SetPhysicalCursorPos(x, y)) return false;
+        if (!Hit(p, window, expectedPid)) return false;
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        return true;
+    }
+}
+'@
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 if ((Split-Path -Leaf $Exe) -ne 'GooseDesk.exe') { throw 'Pass the installed candidate executable, not an installer.' }
 $root = Join-Path $env:RUNNER_TEMP ('goosedesk-export-cancel-' + [Guid]::NewGuid())
@@ -38,12 +64,28 @@ function Wait-ForUI([string]$Description, [scriptblock]$Find, [int]$Seconds = 30
 function Buttons([System.Windows.Automation.AutomationElement]$Within) {
   $Within.FindAll($descendants, $buttonCondition) | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen }
 }
-function Click-NativeUI([System.Windows.Automation.AutomationElement]$Item) {
-  $pattern = $null
-  if (!$Item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)) {
-    throw "No InvokePattern for $($Item.Current.Name)."
-  }
-  ([System.Windows.Automation.InvokePattern]$pattern).Invoke()
+function Click-NativeUI([System.Windows.Automation.AutomationElement]$Item, [System.Windows.Automation.AutomationElement]$Window, [int]$ProcessId) {
+    $pattern = $null
+    if ($Item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)) {
+        ([System.Windows.Automation.InvokePattern]$pattern).Invoke()
+        return
+    }
+    $info = $Item.Current
+    $bounds = $info.BoundingRectangle
+    if (!$info.IsEnabled -or $info.IsOffscreen -or $bounds.IsEmpty -or $bounds.Width -lt 2 -or $bounds.Height -lt 2) {
+        throw "No visible bounds for $($info.Name)."
+    }
+    $point = [System.Windows.Point]::new(0, 0)
+    if (!$Item.TryGetClickablePoint([ref]$point) -or !$bounds.Contains($point)) {
+        $point = [System.Windows.Point]::new($bounds.Left + $bounds.Width/2, $bounds.Top + $bounds.Height/2)
+    }
+    $x = [int][Math]::Round($point.X)
+    $y = [int][Math]::Round($point.Y)
+    $handle = [IntPtr]::new($Window.Current.NativeWindowHandle)
+    if (!$bounds.Contains([double]$x, [double]$y) -or ![GooseDeskQAPointer]::Click($x, $y, $handle, [uint32]$ProcessId)) {
+        throw "Could not safely hit $($info.Name) in its own GooseDesk window at ($x,$y)."
+    }
+    Write-Host "Used bounded native pointer for $($info.Name)."
 }
 function GooseDeskMarkdownPaths {
   foreach ($folder in @($root,$downloads)) {
@@ -65,11 +107,11 @@ try {
   $open = Wait-ForUI 'native WebView tree-export button' {
     Buttons $main | Where-Object { $_.Current.Name -in @('Экспорт дерева','Експорт дерева','Export tree') } | Select-Object -First 1
   }
-  Click-NativeUI $open
+  Click-NativeUI $open $main $proc.Id
   $export = Wait-ForUI 'Markdown export action' {
     Buttons $main | Where-Object { $_.Current.Name -in @('Текст Markdown (.md)','Markdown text (.md)') } | Select-Object -First 1
   }
-  Click-NativeUI $export
+  Click-NativeUI $export $main $proc.Id
   $owner = [System.Windows.Automation.PropertyCondition]::new(
     [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id)
   $dialog = Wait-ForUI 'real GooseDesk Save As window owned by the app process' {
@@ -80,7 +122,7 @@ try {
   $cancel = Wait-ForUI 'Save As Cancel button' {
     Buttons $dialog | Where-Object { $_.Current.AutomationId -eq '2' -or $_.Current.Name -in @('Cancel','Отмена','Скасувати') } | Select-Object -First 1
   }
-  Click-NativeUI $cancel
+  Click-NativeUI $cancel $dialog $proc.Id
   $null = Wait-ForUI 'closed native dialog' {
     $visible = @($desktop.FindAll($children,$owner) | Where-Object {
       $_.Current.Name -in @('Сохранить файл GooseDesk','Зберегти файл GooseDesk','Save GooseDesk export')
