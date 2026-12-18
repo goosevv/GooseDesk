@@ -16,7 +16,15 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
           rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
-          cargo install trunk --version 0.22.2 --locked
+          archive="$RUNNER_TEMP/trunk-aarch64-apple-darwin.tar.gz"
+          curl -fsSL --retry 2 --max-time 120 -o "$archive" \
+            https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-aarch64-apple-darwin.tar.gz
+          echo "84238ecc7def5ece23c257a392789ead196121adf4e1e7c25302a3d9c475275a  $archive" | shasum -a 256 -c -
+          tool_dir="$RUNNER_TEMP/goosedesk-trunk"
+          mkdir -p "$tool_dir"
+          tar -xzf "$archive" -C "$tool_dir"
+          "$tool_dir/trunk" --version
+          echo "$tool_dir" >> "$GITHUB_PATH"
       - name: Build ad-hoc universal preview (no Apple credentials)
         run: bash scripts/macos/build-preview.sh
       - name: Launch actual Apple Silicon WebView twice and check persistence

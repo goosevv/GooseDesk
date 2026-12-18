@@ -1,0 +1,61 @@
+name: Windows native installation smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Rust, WASM and the UI builder
+        run: |
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          $archive = Join-Path $env:RUNNER_TEMP 'trunk-x86_64-pc-windows-msvc.zip'
+          $toolDir = Join-Path $env:RUNNER_TEMP 'goosedesk-trunk'
+          Invoke-WebRequest 'https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-pc-windows-msvc.zip' -OutFile $archive -TimeoutSec 120
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'd8bb35a396c6bc3df97ce108b945cb4b2f15f71b8be0972efd48b5e02664bcef') { throw 'Trunk hash mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $toolDir
+          & (Join-Path $toolDir 'trunk.exe') --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_PATH -Value $toolDir
+      - name: Build browser UI and native Windows binary
+        run: |
+          Push-Location crates/ui
+          trunk build --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          cargo build --release --locked --manifest-path apps/desktop/Cargo.toml
+      - name: Build temporary per-user installer from this checkout
+        run: |
+          $ErrorActionPreference='Stop'
+          $version=(Get-Content -Raw apps/desktop/tauri.conf.json | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected version' }
+          $meta=cargo metadata --locked --manifest-path apps/desktop/Cargo.toml --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $wv=@($meta.packages | Where-Object name -eq webview2-com-sys)
+          if ($wv.Count -ne 1) { throw 'Expected one pinned WebView2 crate' }
+          $stage=New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'goosedesk-stage')
+          $app=Join-Path $meta.target_directory 'release/goosedesk.exe'
+          Copy-Item -LiteralPath $app -Destination (Join-Path $stage 'GooseDesk.exe')
+          Copy-Item -LiteralPath (Join-Path (Split-Path $wv[0].manifest_path) 'x64/WebView2Loader.dll') -Destination $stage
+          Copy-Item -LiteralPath 'README.md' -Destination $stage
+          Copy-Item -LiteralPath 'crates/ui/dist' -Recurse -Destination (Join-Path $stage 'web')
+          $nsis=Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          if (!(Test-Path $nsis)) { choco install nsis --version=3.11 -y --no-progress; if ($LASTEXITCODE) {exit $LASTEXITCODE} }
+          $candidate=Join-Path $env:RUNNER_TEMP 'GooseDesk-QA-Setup.exe'
+          & $nsis '/V3' '/WX' "/DAPP_VERSION=$version" "/DSTAGE_DIR=$($stage.FullName)" "/DOUTPUT_EXE=$candidate" '/DNATIVE_APP' '/DWITH_WEBVIEW2_LOADER' 'scripts/installer/GooseDesk.nsi'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          @{version=$version;sha256=(Get-FileHash $candidate -Algorithm SHA256).Hash} | ConvertTo-Json | Set-Content (Join-Path $env:RUNNER_TEMP 'goosedesk-qa.json') -Encoding utf8
+      - name: Run native install, window launch and clean uninstall
+        env:
+          GOOSEDESK_RUNNER_TYPE: ${{ runner.environment }}
+        run: |
+          ./scripts/qa/windows-hosted-smoke.ps1 -Installer (Join-Path $env:RUNNER_TEMP 'GooseDesk-QA-Setup.exe') -Manifest (Join-Path $env:RUNNER_TEMP 'goosedesk-qa.json')
