@@ -1,0 +1,22 @@
+[package]
+name = "goosedesk"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+goosedesk-server = { path = "../server" }
+tauri = { version = "2.13", default-features = false, features = ["wry"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+tauri-build = { version = "2.6", default-features = false, features = ["config-json"] }
+
+[profile.release]
+strip = "symbols"
+

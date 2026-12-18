@@ -1,4 +1,5 @@
 //! Same-origin API and static UI for the loopback-only GooseDesk service.
+pub mod runtime;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, Request, State, rejection::JsonRejection},

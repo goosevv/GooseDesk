@@ -1,0 +1,21 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+#[cfg(any(target_os = "windows", test))]
+mod nav;
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "windows")]
+fn main() {
+    if let Err(error) = windows::run() {
+        windows::error_dialog(&format!("Не удалось открыть GooseDesk.\n\n{error}"));
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn main() {
+    eprintln!(
+        "GooseDesk native desktop runs on Windows. For other systems, build and run the local browser server."
+    );
+}

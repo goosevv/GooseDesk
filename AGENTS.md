@@ -4,7 +4,7 @@ GooseDesk is a personal project workspace. The left rail switches projects; the 
 
 ## Product decisions
 
-The owner selected Atlas with the Editor export panel, light and dark themes, and no login. The first release opens in the default browser through a local Rust server. A per-user Windows installer and a portable bundle start the server; a dedicated desktop shell and multi-user sync are outside this release. See [design decision](docs/design/decision.md) and [launch and build instructions](README.md).
+The owner selected Atlas with the Editor export panel, light and dark themes, and no login. The Windows app opens its own Tauri/WebView2 window and runs the guarded local Rust service in-process. The browser build remains available for development and HTTP tests. Multi-user sync is outside this release. See [design decision](docs/design/decision.md) and [launch and build instructions](README.md).
 
 ## Navigation
 
@@ -14,6 +14,7 @@ The owner selected Atlas with the Editor export panel, light and dark themes, an
 | Storage | `crates/storage/` | SQLite migrations, transactional moves, revision/snapshot bookkeeping. |
 | AI exchange | `crates/exchange/` | Versioned Markdown, change reports, structured patch parsing and preview. |
 | UI | `crates/ui/` | Rust/Leptos screens, SVG map, node inspector, focus/keyboard behaviour. |
+| Native window | `apps/desktop/` | Tauri/WebView2 shell, GUI executable, allowed navigation and app lifetime. |
 | Local service | `apps/server/` | Loopback Axum API, SQLite startup, static UI assets and OS paths. |
 | Locales | `crates/ui/src/locale.rs` | Russian default plus Ukrainian (`uk`) and English (`en`). |
 | Icons | `crates/ui/src/icons.rs` | Locally bundled Iconify Lucide SVGs and license. |

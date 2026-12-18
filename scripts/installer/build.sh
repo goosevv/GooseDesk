@@ -18,7 +18,19 @@ stage_dir=$(cd "$2" && pwd)
 output=${3:-"$stage_dir/../GooseDesk-Setup-$version-windows-x64.exe"}
 mkdir -p "$(dirname "$output")"
 output="$(cd "$(dirname "$output")" && pwd)/$(basename "$output")"
-for name in goosedesk-server.exe Start-GooseDesk.cmd README.md web/index.html; do
+mode=()
+payload=(README.md web/index.html)
+if [[ -s "$stage_dir/GooseDesk.exe" ]]; then
+  payload+=(GooseDesk.exe)
+  mode+=(-DNATIVE_APP)
+  if [[ -e "$stage_dir/WebView2Loader.dll" ]]; then
+    payload+=(WebView2Loader.dll)
+    mode+=(-DWITH_WEBVIEW2_LOADER)
+  fi
+else
+  payload+=(goosedesk-server.exe Start-GooseDesk.cmd)
+fi
+for name in "${payload[@]}"; do
   [[ -s "$stage_dir/$name" ]] || { echo "Missing payload: $name" >&2; exit 2; }
 done
 [[ "$output" != "$stage_dir/"* ]] || { echo 'Output must be outside the staged payload.' >&2; exit 2; }
@@ -26,5 +38,5 @@ done
 if find "$stage_dir/web" \( -type l -o -iname '*.sqlite*' -o -iname '*.db*' -o -iname '*.sql' -o -iname '*.bak' -o -iname '*.zip' -o -iname '*.env*' -o -iname '*.log' \) -print -quit | grep -q .; then
   echo 'The staged web directory contains an unexpected data file or symlink.' >&2; exit 2
 fi
-"${MAKENSIS:-makensis}" -V3 -WX "-DAPP_VERSION=$version" "-DSTAGE_DIR=$stage_dir" "-DOUTPUT_EXE=$output" "$script_dir/GooseDesk.nsi"
+"${MAKENSIS:-makensis}" -V3 -WX "-DAPP_VERSION=$version" "-DSTAGE_DIR=$stage_dir" "-DOUTPUT_EXE=$output" "${mode[@]}" "$script_dir/GooseDesk.nsi"
 echo "Built $output"

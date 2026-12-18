@@ -185,6 +185,7 @@ dependencies = [
  "goosedesk-storage",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "tower",
  "tower-http",

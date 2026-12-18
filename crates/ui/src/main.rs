@@ -546,7 +546,7 @@ fn Desk() -> impl IntoView {
                     }).collect_view()
                 }}</nav>
                 <button class="rail-new" disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button>
-                <div class="rail-bottom"><a class="update-link" href="https://github.com/goosevv/GooseDesk/releases/latest" target="_blank" rel="noopener noreferrer" title=move||a.s(W::UpdateHelp)><Icon name="download"/><span>{move||a.s(W::Update)}</span><small>"v0.1.0"</small></a><div class="language-rail"><Icon name="globe"/><select aria-label=move||a.s(W::Language) prop:value=move||a.lang.get().code() on:change=move|e|a.choose_lang(Lang::parse(&event_target_value(&e)))>
+                <div class="rail-bottom"><a class="update-link" href="https://github.com/goosevv/GooseDesk/releases/latest" target="_blank" rel="noopener noreferrer" title=move||a.s(W::UpdateHelp)><Icon name="download"/><span>{move||a.s(W::Update)}</span><small>{concat!("v", env!("CARGO_PKG_VERSION"))}</small></a><div class="language-rail"><Icon name="globe"/><select aria-label=move||a.s(W::Language) prop:value=move||a.lang.get().code() on:change=move|e|a.choose_lang(Lang::parse(&event_target_value(&e)))>
                     <option value="ru">"Русский"</option><option value="uk">"Українська"</option><option value="en">"English"</option></select></div></div>
             </aside>
             <main class="body">

@@ -7,11 +7,15 @@
 5. Scoped AI and checkpoint regression: `python3 scripts/smoke-branches.py .`.
 6. Optional interactive Chromium regression: install Playwright and its Chromium test dependency outside runtime, then run `node crates/ui/tests/browser-smoke.cjs` with the native binary and WASM built.
 
-To package, build a Windows x64 `goosedesk-server.exe` (on Windows or with a cross toolchain), then run from the repo root:
+To regression-test migration with an old and new native Linux server CLI binary (the same storage library used in the Windows app), use `python3 scripts/smoke-upgrade.py OLD_BINARY NEW_BINARY crates/ui/dist`. It writes only to temporary synthetic fixtures.
+
+For the native Windows release, build the Tauri binary from `apps/desktop/`, then package from the repo root:
 
 ```sh
-./scripts/package-portable.sh 0.1.0 path/to/goosedesk-server.exe
-./scripts/installer/build.sh 0.1.0 release/GooseDesk
+./scripts/package-native.sh 0.2.0 path/to/goosedesk.exe
+./scripts/installer/build.sh 0.2.0 release/GooseDesk-native
 ```
 
-See the [installer recipe](installer/README.md) for NSIS requirements and the Windows install/update/uninstall checklist. The installer and ZIP are distribution artifacts, not source files, and should be attached to a private release.
+If the executable uses the GNU target, pass the matching x64 `WebView2Loader.dll` as a fourth argument after `crates/ui/dist`. The MSVC target links the loader statically. The runtime itself is not distributed in either bundle. `package-portable.sh` is retained for assembling the legacy browser/console build only.
+
+See the [installer recipe](installer/README.md) for NSIS requirements and the Windows install/update/uninstall checklist. An installer and portable ZIP are distribution artifacts, not source files, and should be attached only to the private release.

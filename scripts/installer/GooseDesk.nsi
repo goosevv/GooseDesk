@@ -15,7 +15,14 @@ Unicode true
 !ifndef OUTPUT_EXE
   !error "Set OUTPUT_EXE to the destination setup executable."
 !endif
+!ifdef NATIVE_APP
+  !define ACTIVE_EXE "GooseDesk.exe"
+!else
+  !define ACTIVE_EXE "goosedesk-server.exe"
+!endif
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GooseDesk"
+!define WEBVIEW2_KEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define WEBVIEW2_URL "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 Name "GooseDesk"
 OutFile "${OUTPUT_EXE}"
@@ -55,21 +62,25 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "GooseDesk"
 LangString WelcomeTitle ${LANG_ENGLISH} "GooseDesk Setup"
 LangString WelcomeTitle ${LANG_RUSSIAN} "Установка GooseDesk"
 LangString WelcomeTitle ${LANG_UKRAINIAN} "Встановлення GooseDesk"
-LangString WelcomeText ${LANG_ENGLISH} "This wizard installs GooseDesk for your Windows account. No administrator access or sign-in is required.$\r$\n$\r$\nUpdating? Close the GooseDesk server window first. Your saved projects are kept."
-LangString WelcomeText ${LANG_RUSSIAN} "GooseDesk устанавливается только для вашего пользователя Windows. Права администратора и вход не нужны.$\r$\n$\r$\nПри обновлении сначала закройте окно сервера GooseDesk. Ваши проекты сохранятся."
-LangString WelcomeText ${LANG_UKRAINIAN} "GooseDesk встановлюється лише для вашого користувача Windows. Права адміністратора та вхід не потрібні.$\r$\n$\r$\nПеред оновленням закрийте вікно сервера GooseDesk. Ваші проєкти буде збережено."
+LangString WelcomeText ${LANG_ENGLISH} "This wizard installs GooseDesk for your Windows account. No administrator access or sign-in is required.$\r$\n$\r$\nUpdating? Exit GooseDesk first. For the old browser version, close its server window too. Your projects are kept."
+LangString WelcomeText ${LANG_RUSSIAN} "GooseDesk устанавливается только для вашего пользователя Windows. Права администратора и вход не нужны.$\r$\n$\r$\nПеред обновлением закройте GooseDesk. В старой версии с браузером закройте также окно сервера. Ваши проекты сохранятся."
+LangString WelcomeText ${LANG_UKRAINIAN} "GooseDesk встановлюється лише для вашого користувача Windows. Права адміністратора та вхід не потрібні.$\r$\n$\r$\nПеред оновленням закрийте GooseDesk. У старій версії з браузером закрийте також вікно сервера. Ваші проєкти буде збережено."
 LangString RunText ${LANG_ENGLISH} "Open GooseDesk"
 LangString RunText ${LANG_RUSSIAN} "Открыть GooseDesk"
 LangString RunText ${LANG_UKRAINIAN} "Відкрити GooseDesk"
 LangString Unsupported ${LANG_ENGLISH} "GooseDesk requires 64-bit Windows 10 or newer."
 LangString Unsupported ${LANG_RUSSIAN} "Для GooseDesk нужна 64-битная Windows 10 или новее."
 LangString Unsupported ${LANG_UKRAINIAN} "Для GooseDesk потрібна 64-розрядна Windows 10 або новіша."
+LangString MissingRuntime ${LANG_ENGLISH} "GooseDesk requires the Microsoft Edge WebView2 Runtime. Install it from ${WEBVIEW2_URL} and run setup again. The existing GooseDesk installation has not been changed."
+LangString MissingRuntime ${LANG_RUSSIAN} "Для GooseDesk нужна среда Microsoft Edge WebView2 Runtime. Установите её с ${WEBVIEW2_URL}, затем снова запустите установщик. Предыдущая версия GooseDesk не изменена."
+LangString MissingRuntime ${LANG_UKRAINIAN} "Для GooseDesk потрібне середовище Microsoft Edge WebView2 Runtime. Встановіть його з ${WEBVIEW2_URL}, потім знову запустіть інсталятор. Попередню версію GooseDesk не змінено."
+
 LangString AlreadyRunning ${LANG_ENGLISH} "Another GooseDesk setup is already open. Finish it first."
 LangString AlreadyRunning ${LANG_RUSSIAN} "Установщик GooseDesk уже открыт. Сначала закройте его."
 LangString AlreadyRunning ${LANG_UKRAINIAN} "Інсталятор GooseDesk вже відкрито. Спочатку закрийте його."
-LangString CloseServer ${LANG_ENGLISH} "Close the GooseDesk server window and try again. The current app and projects have not been overwritten."
-LangString CloseServer ${LANG_RUSSIAN} "Закройте окно сервера GooseDesk и попробуйте снова. Текущая программа и проекты не перезаписаны."
-LangString CloseServer ${LANG_UKRAINIAN} "Закрийте вікно сервера GooseDesk і спробуйте ще раз. Поточну програму та проєкти не перезаписано."
+LangString CloseServer ${LANG_ENGLISH} "Exit GooseDesk and close any old server window, then try again. The current app and projects have not been overwritten."
+LangString CloseServer ${LANG_RUSSIAN} "Закройте GooseDesk и окно сервера старой версии, затем попробуйте снова. Текущая программа и проекты не перезаписаны."
+LangString CloseServer ${LANG_UKRAINIAN} "Закрийте GooseDesk та вікно сервера попередньої версії, потім спробуйте ще раз. Поточну програму та проєкти не перезаписано."
 LangString Failed ${LANG_ENGLISH} "GooseDesk Setup could not finish. Your project database was not touched. Check disk space and close the GooseDesk server before retrying."
 LangString Failed ${LANG_RUSSIAN} "Не удалось завершить установку GooseDesk. База проектов не изменена. Проверьте свободное место и закройте окно сервера перед повтором."
 LangString Failed ${LANG_UKRAINIAN} "Не вдалося завершити встановлення GooseDesk. Базу проєктів не змінено. Перевірте вільне місце та закрийте вікно сервера перед повтором."
@@ -90,10 +101,10 @@ LangString Failed ${LANG_UKRAINIAN} "Не вдалося завершити вс
   ${EndIf}
 !macroend
 
-!macro CheckAppCanBeMoved AppDir
-  ${If} ${FileExists} "${AppDir}\goosedesk-server.exe"
+!macro CheckAppCanBeMoved AppDir Executable
+  ${If} ${FileExists} "${AppDir}\${Executable}"
     ; A running or locked executable cannot be opened for exclusive write.
-    System::Call 'kernel32::CreateFileW(w "${AppDir}\goosedesk-server.exe", i 0xC0000000, i 0, p 0, i 3, i 0x80, p 0) p .r0'
+    System::Call 'kernel32::CreateFileW(w "${AppDir}\${Executable}", i 0xC0000000, i 0, p 0, i 3, i 0x80, p 0) p .r0'
     ${If} $0 = -1
       MessageBox MB_ICONEXCLAMATION|MB_OK "$(CloseServer)" /SD IDOK
       SetErrorLevel 1
@@ -103,6 +114,31 @@ LangString Failed ${LANG_UKRAINIAN} "Не вдалося завершити вс
   ${EndIf}
 !macroend
 
+!macro CheckInstalledApp Directory
+  !insertmacro CheckAppCanBeMoved "${Directory}" "GooseDesk.exe"
+  !insertmacro CheckAppCanBeMoved "${Directory}" "goosedesk-server.exe"
+!macroend
+
+!ifdef NATIVE_APP
+Function RequireWebView2
+  ; Microsoft documents the 32-bit registry view for per-machine x64
+  ; Windows installations, and the standard key for per-user installations.
+  SetRegView 32
+  ReadRegStr $2 HKLM "${WEBVIEW2_KEY}" "pv"
+  SetRegView 64
+  ${If} $2 == ""
+  ${OrIf} $2 == "0.0.0.0"
+    ReadRegStr $2 HKCU "${WEBVIEW2_KEY}" "pv"
+  ${EndIf}
+  ${If} $2 == ""
+  ${OrIf} $2 == "0.0.0.0"
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$(MissingRuntime)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+FunctionEnd
+!endif
+
 Function .onInit
   !insertmacro InitCommon
   ${IfNot} ${RunningX64}
@@ -111,6 +147,9 @@ Function .onInit
     SetErrorLevel 1
     Abort
   ${EndIf}
+  !ifdef NATIVE_APP
+    Call RequireWebView2
+  !endif
 FunctionEnd
 
 Function un.onInit
@@ -122,13 +161,13 @@ Function LaunchGooseDesk
 FunctionEnd
 
 Section "GooseDesk" SecApp
-  !insertmacro CheckAppCanBeMoved "$INSTDIR\app"
-  !insertmacro CheckAppCanBeMoved "$INSTDIR\app.old"
+  !insertmacro CheckInstalledApp "$INSTDIR\app"
+  !insertmacro CheckInstalledApp "$INSTDIR\app.old"
 
   SetOutPath "$INSTDIR"
   ; Recover a previous interruption between directory renames.
-  IfFileExists "$INSTDIR\app\goosedesk-server.exe" stage
-  IfFileExists "$INSTDIR\app.old\goosedesk-server.exe" 0 stage
+  IfFileExists "$INSTDIR\app\." stage
+  IfFileExists "$INSTDIR\app.old\." 0 stage
   ClearErrors
   Rename "$INSTDIR\app.old" "$INSTDIR\app"
   IfErrors problem
@@ -140,16 +179,21 @@ Section "GooseDesk" SecApp
   ClearErrors
   SetOutPath "$INSTDIR\app.new"
   SetOverwrite on
-  File "${STAGE_DIR}/goosedesk-server.exe"
-  File "${STAGE_DIR}/Start-GooseDesk.cmd"
+  File "${STAGE_DIR}/${ACTIVE_EXE}"
+  !ifdef WITH_WEBVIEW2_LOADER
+    File "${STAGE_DIR}/WebView2Loader.dll"
+  !endif
+  !ifndef NATIVE_APP
+    File "${STAGE_DIR}/Start-GooseDesk.cmd"
+  !endif
   File "${STAGE_DIR}/README.md"
   SetOutPath "$INSTDIR\app.new\web"
   File /r /x ".trunk-lock" "${STAGE_DIR}/web/*"
   IfErrors problem
-  IfFileExists "$INSTDIR\app.new\goosedesk-server.exe" 0 problem
+  IfFileExists "$INSTDIR\app.new\${ACTIVE_EXE}" 0 problem
   IfFileExists "$INSTDIR\app.new\web\index.html" 0 problem
   SetOutPath "$INSTDIR"
-  !insertmacro CheckAppCanBeMoved "$INSTDIR\app"
+  !insertmacro CheckInstalledApp "$INSTDIR\app"
 
   ; Activate the new payload with directory renames. If the switch is
   ; interrupted, the existing installation can be restored from app.old.
@@ -167,13 +211,17 @@ Section "GooseDesk" SecApp
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors restore_original
   SetOutPath "$INSTDIR\app"
-  CreateShortCut "$SMPROGRAMS\GooseDesk.lnk" "$SYSDIR\cmd.exe" '/D /C ""$INSTDIR\app\Start-GooseDesk.cmd""' "$INSTDIR\app\goosedesk-server.exe" 0 SW_SHOWNORMAL "" "GooseDesk"
+  !ifdef NATIVE_APP
+    CreateShortCut "$SMPROGRAMS\GooseDesk.lnk" "$INSTDIR\app\${ACTIVE_EXE}" "" "$INSTDIR\app\${ACTIVE_EXE}" 0 SW_SHOWNORMAL "" "GooseDesk"
+  !else
+    CreateShortCut "$SMPROGRAMS\GooseDesk.lnk" "$SYSDIR\cmd.exe" '/D /C ""$INSTDIR\app\Start-GooseDesk.cmd""' "$INSTDIR\app\${ACTIVE_EXE}" 0 SW_SHOWNORMAL "" "GooseDesk"
+  !endif
   IfErrors restore_original
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "GooseDesk"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "GooseDesk"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" '"$INSTDIR\app\goosedesk-server.exe"'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" '"$INSTDIR\app\${ACTIVE_EXE}"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
@@ -184,7 +232,7 @@ Section "GooseDesk" SecApp
 
   restore_original:
   SetOutPath "$INSTDIR"
-  IfFileExists "$INSTDIR\app.old\goosedesk-server.exe" 0 problem
+  IfFileExists "$INSTDIR\app.old\." 0 problem
   ; The failed rename leaves app.new intact. If app exists, that is the
   ; newly activated payload and can be moved out before restoring.
   IfFileExists "$INSTDIR\app\." 0 restore_old
@@ -204,8 +252,8 @@ Section "GooseDesk" SecApp
 SectionEnd
 
 Section "Uninstall"
-  !insertmacro CheckAppCanBeMoved "$INSTDIR\app"
-  !insertmacro CheckAppCanBeMoved "$INSTDIR\app.old"
+  !insertmacro CheckInstalledApp "$INSTDIR\app"
+  !insertmacro CheckInstalledApp "$INSTDIR\app.old"
   SetOutPath "$TEMP"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\app.old"
