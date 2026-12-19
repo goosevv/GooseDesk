@@ -1,0 +1,77 @@
+name: Publish GooseDesk macOS and Linux 0.6.15
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-desktop-0615
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify exact source and successful native builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 50494452924 50494465005; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion]|@tsv' |
+              grep -Fx "$(printf '5b46590e486afd3a82e2a923a269d98ae598c0cd\tsuccess')"
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.6.14
+      - uses: actions/download-artifact@v4
+        with:
+          name: GooseDesk-Linux-amd64-preview
+          path: linux
+          github-token: ${{ github.token }}
+          run-id: 50494452924
+      - uses: actions/download-artifact@v4
+        with:
+          name: GooseDesk-macOS-universal-preview
+          path: macos
+          github-token: ${{ github.token }}
+          run-id: 50494465005
+      - name: Verify and publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir deliver
+          for spec in 'linux deb' 'macos zip'; do
+            read -r dir ext <<< "$spec"
+            (cd "$dir" && sha256sum --strict -c *.sha256)
+            files=("$dir"/GooseDesk-0.6.15-*-preview."$ext")
+            test "${#files[@]}" -eq 1 && test -f "${files[0]}"
+            name="${files[0]##*/}"
+            cp "${files[0]}" "deliver/${name/-preview/}"
+          done
+          (cd deliver && for f in GooseDesk-*; do sha256sum "$f" > "$f.sha256"; done)
+          cat <<'NOTES' > notes.md
+          ## macOS 13 or later
+
+          The universal ZIP supports Apple silicon and Intel. Extract it and open GooseDesk.app. The app is ad-hoc signed; it is not signed with Developer ID or notarized by Apple.
+
+          ## Linux
+
+          Install the amd64 .deb with your package manager. This build was tested on Ubuntu 24.04 x64.
+
+          ## What's new
+
+          - Project Constellation shows links across your workspace. The Atlas highlights the selected card's route to the root.
+          - Paste an indented task list to build a branch, or reuse a saved branch template.
+          - Open the next actionable card directly from In Progress, even if its branch is collapsed.
+          - Undo map changes with Ctrl+Z or Command+Z without overriding text undo. Adjust animation categories and speed in Settings.
+
+          In-app updates remain Windows-only. SHA-256 checksums are attached.
+          NOTES
+          tag=v0.6.15-macos-linux
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" deliver/* --repo "$GITHUB_REPOSITORY" --title 'GooseDesk 0.6.15 for macOS and Linux' --notes-file notes.md --target 5b46590e486afd3a82e2a923a269d98ae598c0cd --latest=false
+          fi
+          mkdir verified
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir verified
+          for f in deliver/*; do cmp "$f" "verified/${f##*/}"; done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.6.14
