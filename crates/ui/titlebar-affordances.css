@@ -68,11 +68,6 @@
 .desk .window-button.window-close:not(:disabled):hover{background:var(--caption-close);color:var(--caption-close-ink);}
 .desk .window-button:focus-visible{outline-offset:-3px;}
 @media(max-width:720px){.window-button{width:38px}.desk .appbar-native{gap:6px}.desk .appbar-native .appbar-status{max-width:23vw}}
-@media(prefers-reduced-motion:no-preference){
-  .desk :is(.view-tabs button,.zoom-number,.ai-tabs button,.tree-controls select,.field select,.field input,.field textarea,.window-button,.search-hit){
-    transition:background-color 100ms ease,border-color 100ms ease,color 100ms ease;
-  }
-}
 
 /* The sidebar mark and right caption are a single continuous top row. */
 .desk .sidebar{padding-top:0;border-right:0;}

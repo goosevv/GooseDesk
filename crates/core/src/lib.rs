@@ -1,4 +1,5 @@
 //! GooseDesk's persisted tree model and its validation rules.
+pub mod branch_recipe;
 pub mod repository_url;
 pub mod transfer;
 

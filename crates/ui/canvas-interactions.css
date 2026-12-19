@@ -74,11 +74,6 @@
 .canvas-map .connection[data-edge-status=frozen]{stroke:var(--connection-frozen)}
 .canvas-map .supplementary-arrow{fill:var(--muted)}
 @keyframes goosedesk-moving-edge{to{stroke-dashoffset:-20}}
-@media(prefers-reduced-motion:no-preference){
-  .canvas-map .connections .connection:is([data-edge-status=todo],[data-edge-status=doing]){
-    animation:goosedesk-moving-edge 1.8s linear infinite;
-  }
-}
 
 /* Desktop-style multi-card selection is separate from the inspector's active card. */
 .canvas-map .map-grid.canvas-marquee-active{cursor:crosshair;user-select:none}

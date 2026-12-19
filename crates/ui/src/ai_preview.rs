@@ -218,6 +218,7 @@ mod tests {
                 id: "private".into(),
                 text: "private comment".into(),
             }],
+            linked_project_id: None,
         }
     }
     fn tree(nodes: Vec<Node>) -> Tree {

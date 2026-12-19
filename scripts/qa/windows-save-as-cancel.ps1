@@ -1,4 +1,4 @@
-﻿# Optional hosted native proof. Opens the real Save As dialog and cancels it.
+﻿# Hosted native proof. Opens the real Save As dialog and dismisses it without saving.
 # Nothing is saved; the installed production executable has no test-only switches.
 param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = 'Stop'
@@ -22,6 +22,7 @@ public static class GooseDeskQAPointer {
     [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow f, IntPtr arg);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder value, int size);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder value, int size);
     public sealed class DialogHit {
@@ -45,6 +46,19 @@ public static class GooseDeskQAPointer {
         }, IntPtr.Zero);
         return found.ToArray();
     }
+    public static bool IsOwnedSaveDialog(IntPtr dialog, IntPtr owner, uint expectedPid, string[] titles) {
+        uint ownerPid;
+        if (dialog == IntPtr.Zero || owner == IntPtr.Zero ||
+            GetWindowThreadProcessId(owner, out ownerPid) == 0 || ownerPid != expectedPid) return false;
+        foreach (DialogHit hit in Dialogs(owner, expectedPid, titles))
+            if (hit.Handle == dialog && hit.ExactOwner && hit.ExactTitle && hit.DialogClass) return true;
+        return false;
+    }
+    public static bool CloseOwnedSaveDialog(IntPtr dialog, IntPtr owner, uint expectedPid, string[] titles) {
+        // Never send input to the foreground globally, or to a reused/unverified handle.
+        return IsOwnedSaveDialog(dialog, owner, expectedPid, titles) &&
+            PostMessage(dialog, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
+    }
     static bool Hit(Point p, IntPtr window, uint expectedPid) {
         IntPtr hit = WindowFromPhysicalPoint(p);
         uint actualPid;
@@ -65,6 +79,8 @@ $Exe = (Resolve-Path -LiteralPath $Exe).Path
 if ((Split-Path -Leaf $Exe) -ne 'GooseDesk.exe') { throw 'Pass the installed candidate executable, not an installer.' }
 $root = Join-Path $env:RUNNER_TEMP ('goosedesk-export-cancel-' + [Guid]::NewGuid())
 $downloads = Join-Path $env:USERPROFILE 'Downloads'
+$documents = [Environment]::GetFolderPath('MyDocuments')
+$desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
 New-Item -Path $root -ItemType Directory | Out-Null
 $priorDb = $env:GOOSEDESK_DB_PATH
 $priorDemo = $env:GOOSEDESK_SEED_DEMO
@@ -77,7 +93,7 @@ $descendants = [System.Windows.Automation.TreeScope]::Descendants
 $any = [System.Windows.Automation.Condition]::TrueCondition
 $buttonCondition = [System.Windows.Automation.PropertyCondition]::new(
   [System.Windows.Automation.AutomationElement]::ControlTypeProperty, $buttonType)
-function Wait-ForUI([string]$Description, [scriptblock]$Find, [int]$Seconds = 30) {
+function Wait-ForUI([string]$Description, [scriptblock]$Find, [int]$Seconds = 30, [switch]$AllowMissing) {
   $until = [DateTime]::UtcNow.AddSeconds($Seconds)
   while ([DateTime]::UtcNow -lt $until) {
     try {
@@ -88,7 +104,7 @@ function Wait-ForUI([string]$Description, [scriptblock]$Find, [int]$Seconds = 30
     }
     Start-Sleep -Milliseconds 100
   }
-  throw "Could not observe $Description."
+  if (!$AllowMissing) { throw "Could not observe $Description." }
 }
 function Buttons([System.Windows.Automation.AutomationElement]$Within) {
   $Within.FindAll($descendants, $buttonCondition) | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen }
@@ -115,8 +131,8 @@ function Click-NativeUI([System.Windows.Automation.AutomationElement]$Item, [Sys
     Write-Host "Used bounded native pointer for $($info.Name)."
 }
 function GooseDeskMarkdownPaths {
-  foreach ($folder in @($root,$downloads)) {
-    if (Test-Path -LiteralPath $folder -PathType Container) {
+  foreach ($folder in (@($root,$downloads,$documents,$desktopDir) | Select-Object -Unique)) {
+    if ($folder -and (Test-Path -LiteralPath $folder -PathType Container)) {
       Get-ChildItem -LiteralPath $folder -File -Filter 'GooseDesk*.md' | ForEach-Object FullName
     }
   }
@@ -149,12 +165,12 @@ try {
     markdown_still_visible = @('Текст Markdown (.md)','Markdown text (.md)')
   }
   $diag = @{ last = '' }
-  $dialog = Wait-ForUI 'native owned Save As and its exact title' {
+  $dialogHandle = Wait-ForUI 'native owned Save As and its exact title' {
     $hits = @([GooseDeskQAPointer]::Dialogs($mainHwnd,[uint32]$proc.Id,$titles))
     $candidate = $hits | Where-Object { $_.ExactOwner -and $_.ExactTitle -and $_.DialogClass } | Select-Object -First 1
     if ($candidate) {
       Write-Host 'Observed exact same-PID native Save As, with ownership verified.'
-      return [System.Windows.Automation.AutomationElement]::FromHandle($candidate.Handle)
+      return $candidate.Handle
     }
     $state = @()
     foreach ($el in $main.FindAll($descendants,$any)) {
@@ -173,9 +189,22 @@ try {
     }
   }
   $cancel = Wait-ForUI 'Save As Cancel button' {
-    Buttons $dialog | Where-Object { $_.Current.AutomationId -eq '2' -or $_.Current.Name -in @('Cancel','Отмена','Скасувати') } | Select-Object -First 1
+    if ([GooseDeskQAPointer]::IsOwnedSaveDialog($dialogHandle,$mainHwnd,[uint32]$proc.Id,$titles)) {
+      $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHandle)
+      Buttons $dialog | Where-Object { $_.Current.AutomationId -eq '2' -or $_.Current.Name -in @('Cancel','Отмена','Скасувати') } | Select-Object -First 1
+    }
+  } -Seconds 10 -AllowMissing
+  if ($cancel) {
+    if (![GooseDeskQAPointer]::IsOwnedSaveDialog($dialogHandle,$mainHwnd,[uint32]$proc.Id,$titles)) {
+      throw 'The verified Save As window changed before Cancel.'
+    }
+    Click-NativeUI $cancel ([System.Windows.Automation.AutomationElement]::FromHandle($dialogHandle)) $proc.Id
+  } else {
+    if (![GooseDeskQAPointer]::CloseOwnedSaveDialog($dialogHandle,$mainHwnd,[uint32]$proc.Id,$titles)) {
+      throw 'Cancel was not exposed by UI Automation and the owned Save As could not be closed.'
+    }
+    Write-Host 'Cancel not exposed by UI Automation; requested close on the verified Save As only.'
   }
-  Click-NativeUI $cancel $dialog $proc.Id
   $null = Wait-ForUI 'closed native dialog' {
     $visible = @([GooseDeskQAPointer]::Dialogs($mainHwnd,[uint32]$proc.Id,$titles) | Where-Object {
       $_.ExactOwner -and $_.ExactTitle -and $_.DialogClass
@@ -183,10 +212,10 @@ try {
     $visible.Count -eq 0 -and $main.Current.IsEnabled
   }
   if (Compare-Object -ReferenceObject (@('sentinel') + $filesBefore) -DifferenceObject (@('sentinel') + @(GooseDeskMarkdownPaths))) {
-    throw 'A Markdown file appeared despite cancelling Save As.'
+    throw 'The observed Markdown file list changed despite dismissing Save As.'
   }
   if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(20000)) { throw 'Desktop did not close after cancelling export.' }
-  Write-Host 'PASS real installed WebView opened its own native Save As dialog; Cancel closed it without saving.'
+  Write-Host 'PASS real installed WebView opened its own native Save As dialog; dismissal left no new Markdown file.'
 }
 finally {
   if ($proc -and !$proc.HasExited) { Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue }

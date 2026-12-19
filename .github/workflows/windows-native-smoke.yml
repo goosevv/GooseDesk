@@ -35,7 +35,7 @@ jobs:
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml
       - name: Run Windows native unit and disposable folder tests
         run: cargo test --release --locked --manifest-path apps/desktop/Cargo.toml
-      - name: Build temporary per-user installer from this checkout
+      - name: Build the canonical per-user Windows installer
         run: |
           $ErrorActionPreference='Stop'
           $version=(Get-Content -Raw apps/desktop/tauri.conf.json | ConvertFrom-Json).version
@@ -55,8 +55,12 @@ jobs:
           }
           $nsis=Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
           if (!(Test-Path $nsis)) { choco install nsis --version=3.11 -y --no-progress; if ($LASTEXITCODE) {exit $LASTEXITCODE} }
-          $candidate=Join-Path $env:RUNNER_TEMP 'GooseDesk-QA-Setup.exe'
-          # The shipping recipe is assembled with Linux MakeNSIS. Native Windows
+          $source=(git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -or $source -cne $env:GITHUB_SHA) { throw 'Checkout does not match requested source SHA' }
+          $verifiedDir=(New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'goosedesk-verified')).FullName
+          $candidateName="GooseDesk-Setup-${version}-windows-x64.exe"
+          $candidate=Join-Path $verifiedDir $candidateName
+          # The shipping recipe is also used by Linux MakeNSIS. Native Windows
           # MakeNSIS requires backslashes in compile-time File directives.
           $recipe=Join-Path $env:RUNNER_TEMP 'GooseDesk-WinQA.nsi'
           $text=Get-Content -Raw -LiteralPath 'scripts/installer/GooseDesk.nsi'
@@ -64,9 +68,33 @@ jobs:
             Set-Content -LiteralPath $recipe -Encoding utf8BOM
           & $nsis '/V3' '/WX' "/DAPP_VERSION=$version" "/DSTAGE_DIR=$stage" "/DOUTPUT_EXE=$candidate" '/DNATIVE_APP' '/DWITH_WEBVIEW2_LOADER' $recipe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          @{version=$version;sha256=(Get-FileHash $candidate -Algorithm SHA256).Hash} | ConvertTo-Json | Set-Content (Join-Path $env:RUNNER_TEMP 'goosedesk-qa.json') -Encoding utf8
+          @{
+            version=$version
+            file=$candidateName
+            sha256=(Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+            source_sha=$source
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $verifiedDir 'build-proof.json') -Encoding utf8
       - name: Run native install, window launch and clean uninstall
         env:
           GOOSEDESK_RUNNER_TYPE: ${{ runner.environment }}
         run: |
-          ./scripts/qa/windows-hosted-smoke.ps1 -Installer (Join-Path $env:RUNNER_TEMP 'GooseDesk-QA-Setup.exe') -Manifest (Join-Path $env:RUNNER_TEMP 'goosedesk-qa.json')
+          $verifiedDir=Join-Path $env:RUNNER_TEMP 'goosedesk-verified'
+          $proof=(Join-Path $verifiedDir 'build-proof.json')
+          $meta=Get-Content -Raw -LiteralPath $proof | ConvertFrom-Json
+          if ($meta.source_sha -cne $env:GITHUB_SHA -or $meta.file -cne "GooseDesk-Setup-$($meta.version)-windows-x64.exe") {
+            throw 'Installer provenance does not match the source checkout'
+          }
+          $candidate=Join-Path $verifiedDir $meta.file
+          ./scripts/qa/windows-hosted-smoke.ps1 -Installer $candidate -Manifest $proof
+          if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant() -cne $meta.sha256) {
+            throw 'Installer changed during smoke'
+          }
+      - name: Retain the exact installer that passed Windows smoke
+        uses: actions/upload-artifact@v4
+        with:
+          name: GooseDesk-Windows-verified-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/goosedesk-verified/GooseDesk-Setup-*-windows-x64.exe
+            ${{ runner.temp }}/goosedesk-verified/build-proof.json
+          if-no-files-found: error
+          retention-days: 14

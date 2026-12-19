@@ -8,21 +8,38 @@ use leptos::prelude::*;
 use std::collections::{HashMap, HashSet};
 use wasm_bindgen::{JsCast, closure::Closure};
 
-pub(super) fn linked_step<'a>(tree: &'a Tree, source: &str) -> Option<&'a Node> {
-    let open = |node: &Node| matches!(node.status.as_str(), "todo" | "doing");
-    if let Some(child) = tree
-        .nodes
-        .iter()
-        .find(|n| n.parent_id.as_deref() == Some(source) && open(n))
-    {
-        return Some(child);
+/// First open child, then first open outgoing link, in stored order.
+pub(super) struct LinkedSteps<'a>(HashMap<&'a str, &'a Node>);
+
+impl<'a> LinkedSteps<'a> {
+    pub(super) fn new(tree: &'a Tree) -> Self {
+        let open = |node: &Node| matches!(node.status.as_str(), "todo" | "doing");
+        let mut steps = HashMap::new();
+        for node in tree.nodes.iter().filter(|n| open(n)) {
+            if let Some(parent) = node.parent_id.as_deref().filter(|id| *id != node.id) {
+                steps.entry(parent).or_insert(node);
+            }
+        }
+        if !tree.links.is_empty() {
+            let by_id: HashMap<_, _> = tree.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+            for link in &tree.links {
+                if link.source_id != link.target_id
+                    && let Some(target) = by_id.get(link.target_id.as_str()).filter(|n| open(n))
+                {
+                    steps.entry(link.source_id.as_str()).or_insert(target);
+                }
+            }
+        }
+        Self(steps)
     }
-    let by_id: HashMap<_, _> = tree.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    tree.links
-        .iter()
-        .filter(|link| link.source_id == source && link.target_id != source)
-        .filter_map(|link| by_id.get(link.target_id.as_str()).copied())
-        .find(|n| open(n))
+
+    pub(super) fn get(&self, source: &str) -> Option<&'a Node> {
+        self.0.get(source).copied()
+    }
+}
+
+pub(super) fn linked_step<'a>(tree: &'a Tree, source: &str) -> Option<&'a Node> {
+    LinkedSteps::new(tree).get(source)
 }
 
 fn ancestors<'a>(tree: &'a Tree, target: &'a Node) -> HashSet<&'a str> {

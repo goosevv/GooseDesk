@@ -142,7 +142,7 @@ async function audit(page, selectors, note){
       assert.ok(inspector.y+inspector.height<=865,"inspector must fit within the 1366×864 workspace: "+JSON.stringify(inspector));
       if(screenshots)await page.screenshot({path:join(screenshots,"atlas-v040-"+theme+".png"),animations:"disabled"});
       controls+=await audit(page,[
-        ".search-trigger",".rail-heading .icon-button",".project-link",".rail-new",
+        ".search-trigger",".project-link",".rail-new",
         ".update-link",".language-button",".appbar .icon-button",".window-button",
         ".project-heading .icon-button",".actions button",".tree-controls select",".tree-controls .icon-button",
         ".view-tabs button",".zoom button",

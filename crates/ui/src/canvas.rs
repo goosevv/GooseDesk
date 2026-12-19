@@ -1,4 +1,5 @@
 //! Canvas geometry and gestures. Card body movement never changes logical parent links.
+pub(crate) mod branch_placement;
 pub(crate) mod connections;
 mod offsets;
 mod placement;
@@ -150,6 +151,15 @@ fn focus_id(id: String) {
         }
     });
 }
+fn clear_atlas_pointer_focus(e: &web_sys::Event) {
+    if let Some(el) = e
+        .current_target()
+        .and_then(|t| t.dyn_into::<Element>().ok())
+    {
+        let _ = el.remove_attribute("data-atlas-pointer-focus");
+    }
+}
+
 fn placed(base: Point, offset: Point) -> Point {
     (base.0 + offset.0, base.1 + offset.1)
 }
@@ -235,6 +245,9 @@ impl CanvasInput {
             return;
         }
         if let Some(button) = el.dyn_ref::<HtmlElement>() {
+            // Pointer capture still needs focus for drag cleanup, but some
+            // WebViews mark this programmatic focus as keyboard focus.
+            let _ = el.set_attribute("data-atlas-pointer-focus", "");
             let _ = button.focus();
         }
         let group = self.group.get_untracked();
@@ -396,7 +409,7 @@ impl CanvasInput {
         }
         if let Some(layout) = self
             .keyed_tree
-            .with_value(|tree| Layout::move_cards(tree, moving, delta))
+            .with_value(|tree| Layout::move_cards(tree, moving, delta, self.live_revision()))
         {
             self.remember_undo(layout);
         } else {
@@ -427,12 +440,42 @@ impl CanvasInput {
         );
     }
 
-    fn undo_group(self) {
+    fn group_shortcut(self) -> crate::undo_shortcut::LayoutUndo {
+        use crate::undo_shortcut::{self, LayoutUndo::*};
+        if !self.grid.get_untracked().is_some_and(|grid| {
+            grid.is_connected() && grid.get_bounding_client_rect().width() > 0.0
+        }) {
+            return NotApplicable;
+        }
         if self.has_gesture() || self.link.active() || !self.editable() {
-            return;
+            return Blocked;
+        }
+        if !self
+            .keyed_tree
+            .with_value(|tree| *tree == self.a.tree.get_untracked())
+        {
+            return NotApplicable;
+        }
+        let Some((layout, revision)) = self.layout_undo.get_untracked().zip(self.live_revision())
+        else {
+            return NotApplicable;
+        };
+        if !undo_shortcut::layout_first(
+            layout.previous_revision,
+            revision,
+            undo_shortcut::history(self.a, false),
+        ) {
+            return NotApplicable;
+        }
+        if self.undo_group() { Applied } else { Blocked }
+    }
+
+    fn undo_group(self) -> bool {
+        if self.has_gesture() || self.link.active() || !self.editable() {
+            return false;
         }
         let Some(expected) = self.layout_undo.get_untracked() else {
-            return;
+            return false;
         };
         let ids = self.node_ids();
         if let Some((layout, restored)) = self
@@ -441,12 +484,14 @@ impl CanvasInput {
         {
             self.position_group(&restored, (0, 0));
             self.remember_undo(layout);
+            true
         } else {
             self.a.error.set(
                 selection::copy(self.a.lang.get_untracked())
                     .undo_error
                     .to_owned(),
             );
+            false
         }
     }
     fn edge_frame(self) {
@@ -671,15 +716,6 @@ impl CanvasInput {
             .is_some_and(|v| v.id() == SURFACE_ID);
         if !on_grid && node.is_none() {
             return false;
-        }
-        if (e.ctrl_key() || e.meta_key())
-            && !e.alt_key()
-            && !e.shift_key()
-            && key.eq_ignore_ascii_case("z")
-            && self.layout_undo.with_untracked(Option::is_some)
-        {
-            self.undo_group();
-            return true;
         }
         if !e.ctrl_key()
             && !e.meta_key()
@@ -1005,6 +1041,18 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
         ready: RwSignal::new(false),
     };
     input.remember_undo(layout);
+    let group_undo = Callback::new(move |()| input.group_shortcut());
+    let active_undo = a.undo_runtime.get_value().layout;
+    active_undo.set(Some(group_undo));
+    on_cleanup(move || {
+        if active_undo
+            .try_get_untracked()
+            .flatten()
+            .is_some_and(|registered| registered.matches(&group_undo))
+        {
+            active_undo.set(None);
+        }
+    });
     let menu = NodeMenuState::new(a);
     let blank_menu = BlankMenu::new(a);
     let positions = StoredValue::new(positions);
@@ -1092,6 +1140,7 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                             let comment_count=node.comments.len();
                             view!{
                                 <button type="button" class="node" id=format!("canvas-node-{id}") data-canvas-id=id.clone()
+                                    data-card-kind=node.kind.clone()
                                     class:parent-link-target=move||node_id.with_value(|id|link.highlights(id,true))
                                     class:parent-link-blocked=move||node_id.with_value(|id|link.highlights(id,false))
                                     aria-haspopup=move||menu.enabled().then_some("menu")
@@ -1117,8 +1166,12 @@ pub(crate) fn Graph(a: App, tree: Tree, parents: HashSet<String>) -> impl IntoVi
                                         }
                                     }
                                     on:contextmenu:capture=move|e|menu.pointer(node_id.get_value(),e)
-                                    on:keydown:capture=move|e|menu.keyboard(node_id.get_value(),e)>
-                                    <strong><Icon name=if node.kind=="task"{"square-check"}else{"folder"}/><span>{node.title}</span></strong>
+                                    on:blur=move|e|clear_atlas_pointer_focus(&e)
+                                    on:keydown:capture=move|e|{
+                                        clear_atlas_pointer_focus(&e);
+                                        menu.keyboard(node_id.get_value(),e);
+                                    }>
+                                    <strong><Icon name=if node.kind=="task"{crate::icons::task_icon(&state)}else{"folder"}/><span>{node.title}</span></strong>
                                     <small data-status=node.status>{move||status(a.lang.get(),&state)}</small>
                                 </button>
                                 <reparent::Handle link node=node_id title=tip placement=move|| {
@@ -1329,21 +1382,21 @@ mod tests {
     #[test]
     fn normal_drag_can_cross_origin_and_accounts_for_viewport_auto_scroll() {
         let drag = Drag {
-            id: "id".into(),
+            moving: Arc::new(BTreeMap::from([("id".into(), (15, -15))])),
+            revision: 0,
             pointer: 1,
             down: (100, 100),
             latest: (100, 100),
             scroll: (3000, 3000),
-            origin: (15, -15),
-            base: (0, 0),
             placement: None,
             scale: 1.5,
             changed: true,
         };
-        assert_eq!(movement(&drag, (160, 130), (3000, 3000)), (55, 5));
-        assert_eq!(movement(&drag, (160, -50), (3000, 2800)), (55, -248));
+        let moved = |pointer, scroll| placed(drag.moving["id"], movement(&drag, pointer, scroll));
+        assert_eq!(moved((160, 130), (3000, 3000)), (55, 5));
+        assert_eq!(moved((160, -50), (3000, 2800)), (55, -248));
         assert_eq!(
-            placed((300, 60), movement(&drag, (-500, 130), (3000, 3000))),
+            placed((300, 60), moved((-500, 130), (3000, 3000))),
             (-85, 65)
         );
         assert!(edge_speed(99, 100, 500) < 0);
@@ -1367,9 +1420,11 @@ mod tests {
             notes: String::new(),
             next_step: String::new(),
             comments: Vec::new(),
+            linked_project_id: None,
         };
         let tree = Tree {
             id: "sample".into(),
+            links: Vec::new(),
             title: "Tests".into(),
             nodes: vec![
                 node("task", Some("nested")),

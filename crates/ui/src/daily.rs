@@ -2,6 +2,7 @@
 use crate::{
     App, Dialog, Icon, W, focus_after_render,
     model::{self, Node, Tree, Workspace},
+    next_step::{LinkedSteps, linked_step},
     search::SearchHit,
     trap_tab,
 };
@@ -12,13 +13,20 @@ use web_sys::{KeyboardEvent, SubmitEvent};
 const PAGE_SIZE: usize = 40;
 const PATH_DEPTH: usize = 3;
 
+#[derive(Clone)]
 struct DailyRow {
     project: String,
     tree: String,
     node: String,
     title: String,
     path: Vec<String>,
-    next_step: String,
+    step: Option<DailyStep>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum DailyStep {
+    Linked { id: String, title: String },
+    Manual(String),
 }
 
 fn ancestors<'a>(nodes: &HashMap<&str, &'a Node>, selected: &Node) -> Vec<&'a Node> {
@@ -49,12 +57,19 @@ fn ranked_rows(workspace: &Workspace, limit: usize) -> (Vec<DailyRow>, usize) {
     let mut buckets: [Vec<_>; 2] = [vec![], vec![]];
     for project in &workspace.projects {
         for tree in &project.trees {
-            for node in &tree.nodes {
-                if node.status != "doing" {
-                    continue;
-                }
-                let rank = usize::from(node.next_step.trim().is_empty());
-                buckets[rank].push((project, tree, node));
+            let mut active = tree
+                .nodes
+                .iter()
+                .filter(|node| node.status == "doing")
+                .peekable();
+            if active.peek().is_none() {
+                continue;
+            }
+            let steps = LinkedSteps::new(tree);
+            for node in active {
+                let linked = steps.get(&node.id);
+                let rank = usize::from(linked.is_none() && node.next_step.trim().is_empty());
+                buckets[rank].push((project, tree, node, linked));
             }
         }
     }
@@ -64,7 +79,7 @@ fn ranked_rows(workspace: &Workspace, limit: usize) -> (Vec<DailyRow>, usize) {
         .into_iter()
         .flatten()
         .take(limit)
-        .map(|(project, tree, node)| {
+        .map(|(project, tree, node, linked)| {
             let index = indices
                 .entry(tree.id.as_str())
                 .or_insert_with(|| lookup(tree));
@@ -86,7 +101,15 @@ fn ranked_rows(workspace: &Workspace, limit: usize) -> (Vec<DailyRow>, usize) {
                 node: node.id.clone(),
                 title: node.title.clone(),
                 path,
-                next_step: node.next_step.clone(),
+                step: linked
+                    .map(|target| DailyStep::Linked {
+                        id: target.id.clone(),
+                        title: target.title.clone(),
+                    })
+                    .or_else(|| {
+                        (!node.next_step.trim().is_empty())
+                            .then(|| DailyStep::Manual(node.next_step.clone()))
+                    }),
             }
         })
         .collect();
@@ -115,19 +138,23 @@ fn blocked(a: App) -> bool {
     a.busy.get() || a.preview.with(|v| v.is_some()) || a.patch.with(|p| !p.trim().is_empty())
 }
 
-fn reveal(a: App, row: &DailyRow) {
+fn reveal(a: App, row: &DailyRow, expected_link: Option<&str>) {
     if blocked(a) {
         return;
     }
     let Some(hit) = a.ws.with_untracked(|w| {
         let tree = w.as_ref()?.tree(&row.project, &row.tree)?;
-        let node = tree.nodes.iter().find(|n| n.id == row.node)?;
+        let source = tree.nodes.iter().find(|n| n.id == row.node)?;
+        let node = match expected_link {
+            Some(expected) => linked_step(tree, &source.id).filter(|n| n.id == expected)?,
+            None => source,
+        };
         let chain = ancestors(&lookup(tree), node);
         Some(SearchHit {
             project_id: row.project.clone(),
             tree_id: Some(row.tree.clone()),
-            node_id: Some(row.node.clone()),
-            title: row.title.clone(),
+            node_id: Some(node.id.clone()),
+            title: node.title.clone(),
             breadcrumb: row.path.clone(),
             ancestor_ids: chain.iter().map(|n| n.id.clone()).collect(),
         })
@@ -161,20 +188,43 @@ fn close_daily(a: App) {
 
 fn row_view(a: App, row: DailyRow) -> impl IntoView {
     let title = row.title.clone();
-    let next = row.next_step.clone();
-    let no_next = next.trim().is_empty();
+    let step = row.step.clone();
     let path = row.path.join(" › ");
     let path_title = path.clone();
+    let source = row.clone();
+    let (summary, jump) = match step {
+        Some(DailyStep::Linked { id, title }) => (
+            None,
+            Some(view! {
+                <button type="button" class="daily-next daily-next-link"
+                    on:click=move|_|reveal(a,&row,Some(&id))>
+                    <span>{move||a.s(W::Next)}": "{title}</span>
+                    <Icon name="chevron-right"/>
+                </button>
+            }),
+        ),
+        Some(DailyStep::Manual(note)) => (
+            Some(view! {<span class="daily-next">{move||a.s(W::Next)}": "{note}</span>}.into_any()),
+            None,
+        ),
+        None => (
+            Some(
+                view! {<span class="quiet daily-next">{move||a.s(W::DailyNoNext)}</span>}
+                    .into_any(),
+            ),
+            None,
+        ),
+    };
     view! {
-        <button type="button" class="daily-row" on:click=move|_|reveal(a,&row)>
-            <span class="daily-path" title=path_title>{path}</span>
-            <strong>{title}</strong>
-            <span class:quiet=no_next class="daily-next">
-                {if no_next{view!{<span>{move||a.s(W::DailyNoNext)}</span>}.into_any()}
-                 else{view!{<span>{move||a.s(W::Next)}": "{next}</span>}.into_any()}}
-            </span>
-            <Icon name="chevron-right"/>
-        </button>
+        <div class="daily-row">
+            <button type="button" class="daily-source" on:click=move|_|reveal(a,&source,None)>
+                <span class="daily-path" title=path_title>{path}</span>
+                <strong>{title}</strong>
+                {summary}
+                <Icon name="chevron-right"/>
+            </button>
+            {jump}
+        </div>
     }
 }
 
@@ -277,7 +327,7 @@ pub(crate) fn QuickChild(a: App) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Project;
+    use crate::model::{CardLink, Project};
 
     fn task(id: &str, parent: Option<&str>, status: &str, next: &str) -> Node {
         let mut node = child(id.into(), "placeholder".into(), id).unwrap();
@@ -331,13 +381,81 @@ mod tests {
         assert_eq!(total, 3);
         assert_eq!(
             rows.iter().map(|r| r.node.as_str()).collect::<Vec<_>>(),
-            ["resume", "Samsung"]
+            ["Samsung", "resume"]
         );
-        assert_eq!(rows[0].path, ["GooseTV", "TV", "Samsung"]);
-        assert_eq!(rows[0].next_step, "Check manual pause");
+        assert_eq!(
+            rows[0].step,
+            Some(DailyStep::Linked {
+                id: "resume".into(),
+                title: "resume".into()
+            })
+        );
+        assert_eq!(rows[1].path, ["GooseTV", "TV", "Samsung"]);
+        assert_eq!(
+            rows[1].step,
+            Some(DailyStep::Manual("Check manual pause".into()))
+        );
         let (all, _) = ranked_rows(&w, 4);
         assert_eq!(all.last().unwrap().project, "other");
     }
+    #[test]
+    fn queue_ranks_direct_outgoing_step_before_no_step_and_keeps_manual_fallback() {
+        let link = |id: &str, source: &str, target: &str| CardLink {
+            id: id.into(),
+            source_id: source.into(),
+            target_id: target.into(),
+        };
+        let tree = Tree {
+            id: "tree".into(),
+            title: "Tree".into(),
+            nodes: vec![
+                task("incoming_only", None, "doing", " "),
+                task("outgoing", None, "doing", "Must not shadow linked title"),
+                task("done_child", Some("outgoing"), "done", ""),
+                task("frozen_child", Some("outgoing"), "frozen", ""),
+                task("done_target", None, "done", ""),
+                task("frozen_target", None, "frozen", ""),
+                task("ready", None, "todo", ""),
+                task("also_ready", None, "todo", ""),
+                task("manual", None, "doing", "A written step"),
+            ],
+            links: vec![
+                link("incoming", "also_ready", "incoming_only"),
+                link("out-done", "outgoing", "done_target"),
+                link("out-frozen", "outgoing", "frozen_target"),
+                link("out-ready", "outgoing", "ready"),
+                link("out-also-ready", "outgoing", "also_ready"),
+                link("manual-frozen", "manual", "frozen_target"),
+            ],
+        };
+        let workspace = Workspace {
+            revision: 0,
+            projects: vec![Project {
+                id: "project".into(),
+                title: "Project".into(),
+                trees: vec![tree],
+            }],
+        };
+        let (rows, total) = ranked_rows(&workspace, 3);
+        assert_eq!(3, total);
+        assert_eq!(
+            rows.iter().map(|r| r.node.as_str()).collect::<Vec<_>>(),
+            ["outgoing", "manual", "incoming_only"]
+        );
+        assert_eq!(
+            rows[0].step,
+            Some(DailyStep::Linked {
+                id: "ready".into(),
+                title: "ready".into()
+            })
+        );
+        assert_eq!(
+            rows[1].step,
+            Some(DailyStep::Manual("A written step".into()))
+        );
+        assert_eq!(rows[2].step, None);
+    }
+
     #[test]
     fn quick_child_validates_title_and_uses_local_task_defaults() {
         assert!(child("n".into(), "p".into(), "  ").is_none());

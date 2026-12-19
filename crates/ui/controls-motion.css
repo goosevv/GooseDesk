@@ -1,0 +1,99 @@
+/* Local Atlas motion controls. CSS alone follows live OS preference changes.
+   No scripts, timing-driven actions, exports or card geometry depend on decoration. */
+.desk {
+  --motion-ease:cubic-bezier(.2,.7,.25,1);
+  --motion-enabled:0; --motion-button-flag:1; --motion-panel-flag:1;
+  --motion-edge-key:none; --motion-panel-key:none; --motion-sample-button:none;
+  --motion-beat:140ms; --motion-route-beat:1.8s;
+  --motion-controls-duration:calc(var(--motion-beat) * var(--motion-enabled) * var(--motion-button-flag));
+  --motion-panels-duration:calc(var(--motion-beat) * var(--motion-enabled) * var(--motion-panel-flag));
+  --control-ink:#fff; --control-accent:#21589c; --control-hover:#184d90; --control-press:#143f75;
+  --control-neutral:#fff; --control-line:#879db6; --control-quiet:#ebf3fd; --control-quiet-press:#d6e6f9;
+}
+.desk[data-theme=dark] {
+  --control-ink:#152236; --control-accent:#b8d1f2; --control-hover:#d0e2fa; --control-press:#9ab9e0;
+  --control-neutral:#272b32; --control-line:#657080; --control-quiet:#303742; --control-quiet-press:#3d4756;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .desk[data-motion=system] { --motion-enabled:1; --motion-edge-key:goosedesk-moving-edge; --motion-panel-key:atlas-surface-in; --motion-sample-button:atlas-feedback-sample; }
+}
+.desk[data-motion=on] { --motion-enabled:1; --motion-edge-key:goosedesk-moving-edge; --motion-panel-key:atlas-surface-in; --motion-sample-button:atlas-feedback-sample; }
+.desk[data-motion-controls=false] { --motion-button-flag:0; --motion-sample-button:none; }
+.desk[data-motion-panels=false] { --motion-panel-flag:0; --motion-panel-key:none; }
+.desk[data-motion-lines=false] { --motion-edge-key:none; }
+.desk[data-motion-speed=fast] { --motion-beat:100ms; --motion-route-beat:1.35s; }
+.desk[data-motion-speed=slow] { --motion-beat:185ms; --motion-route-beat:2.5s; }
+
+/* Recolor surfaces, not hit areas. Do not repaint danger actions as affirmative. */
+.desk :is(.actions,.modal-actions,.motion-sample-row) > :is(.primary,.secondary):not(.canvas-danger,.danger,.is-danger),
+.desk .empty-new-project {
+  font-weight:590; border-radius:7px; letter-spacing:normal;
+}
+.desk .actions > .primary, .desk .modal-actions > .primary:where(:not([class*=danger],[class*=delete])), .desk .empty-new-project {
+  background:var(--control-accent); color:var(--control-ink); border-color:var(--control-accent);
+}
+.desk :is(.actions,.modal-actions,.motion-sample-row) > .secondary:where(:not([class*=danger],[class*=delete])) {
+  background:var(--control-neutral); color:var(--ink); border-color:var(--control-line);
+}
+@media (hover:hover) {
+  .desk:is([data-theme=dark],[data-theme=light]) :is(.actions,.modal-actions,.empty) > .primary:not(:disabled):where(:not([class*=danger],[class*=delete])):hover {
+    background:var(--control-hover); border-color:var(--control-hover); filter:none; box-shadow:none;
+  }
+  .desk :is(.actions,.modal-actions,.motion-sample-row) > .secondary:not(:disabled):where(:not([class*=danger],[class*=delete])):hover {
+    background:var(--control-quiet); border-color:var(--active-border);
+  }
+}
+.desk:is([data-theme=dark],[data-theme=light]) :is(.actions,.modal-actions,.empty) > .primary:not(:disabled):where(:not([class*=danger],[class*=delete])):active {
+  background:var(--control-press); border-color:var(--control-press); filter:none; box-shadow:inset 0 1px 2px #0002;
+}
+.desk :is(.actions,.modal-actions,.motion-sample-row) > .secondary:not(:disabled):where(:not([class*=danger],[class*=delete])):active {
+  background:var(--control-quiet-press); border-color:var(--active-border); box-shadow:inset 0 1px 2px #0002;
+}
+.desk :is(.actions,.modal-actions,.motion-sample-row) > button:focus-visible,
+.desk #motion-settings-trigger:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+
+/* Migrated from separate platform-only rules: all inputs share the same policy.
+   Removal of per-node reveal prevents a sprawling map from fading on every rerender. */
+.desk :where(.primary,.secondary,.icon-button,.project-link,.branch-fold,.node,.list-node,
+  .search.search-trigger,.language-button,.language-option,.view-tabs button,.zoom-number,.ai-tabs button,
+  .tree-controls select,.field select,.field input,.field textarea,.window-button,.search-hit,.motion-options span) {
+  transition-property:background-color,border-color,color,box-shadow;
+  transition-duration:var(--motion-controls-duration); transition-timing-function:var(--motion-ease);
+}
+@keyframes atlas-surface-in { from { opacity:.8 } to { opacity:1 } }
+@keyframes atlas-feedback-sample { from { fill:var(--control-hover) } to { fill:var(--control-neutral) } }
+.desk :is(.modal-backdrop>.modal,.canvas-menu,.language-menu,.ai) {
+  animation:var(--motion-panel-key) var(--motion-panels-duration) var(--motion-ease);
+}
+.desk .canvas-map .connections .connection:is([data-edge-status=todo],[data-edge-status=doing]){
+  animation:var(--motion-edge-key) var(--motion-route-beat) linear infinite;
+}
+
+.desk .motion-settings { width:min(430px,100%); max-height:calc(100dvh - 30px); overflow:auto; }
+.motion-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.motion-heading p { font-size:13px; margin:4px 0 6px; color:var(--muted); }
+.motion-settings fieldset { min-width:0; border:0; margin:15px 0 0; padding:0; }
+.motion-settings legend { padding:0; margin:0 0 6px; font-size:13px; font-weight:650; }
+.motion-settings fieldset:disabled { color:var(--muted); }
+.motion-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:3px; gap:3px; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+.motion-options label { position:relative; min-width:0; display:grid; }
+.motion-options input { position:absolute; width:1px; height:1px; opacity:0; }
+.motion-options span { min-height:32px; display:grid; place-items:center; text-align:center; padding:3px; border:1px solid transparent; border-radius:5px; color:var(--muted); font-size:13px; cursor:pointer; }
+.motion-options input:checked+span { background:var(--card); border-color:var(--control-line); color:var(--ink); font-weight:640; }
+.motion-options input:focus-visible+span { outline:2px solid var(--focus); outline-offset:0; }
+.motion-options input:disabled+span { cursor:not-allowed; }
+.motion-channels label { display:flex; justify-content:space-between; gap:12px; align-items:center; min-height:35px; border-bottom:1px solid var(--line); font-size:14px; cursor:pointer; }
+.motion-channels label input { accent-color:var(--accent); width:17px; height:17px; margin-inline-end:3px; }
+.motion-sample-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:15px; }
+.motion-sample { flex:0 1 130px; min-width:48px; }
+.motion-sample svg { width:100%; display:block; color:var(--muted); }
+.sample-line { stroke:var(--active-border); stroke-width:1.7; }
+.sample-panel,.sample-control { stroke:var(--active-border); fill:var(--control-neutral); }
+.motion-sample [data-played=yes] .sample-line { animation:var(--motion-edge-key) calc(var(--motion-route-beat) * .5) linear 1; }
+.motion-sample [data-played=yes] .sample-control { animation:var(--motion-sample-button) var(--motion-controls-duration) ease-out; }
+.motion-sample [data-played=yes] .sample-panel { animation:var(--motion-panel-key) var(--motion-panels-duration) ease-out; }
+@media (forced-colors:active) {
+  .motion-options input:checked+span { border-color:Highlight; }
+  .motion-options input:focus-visible+span,.desk :is(.actions,.modal-actions,.motion-sample-row) > button:focus-visible { outline-color:Highlight; }
+  .motion-sample path,.motion-sample rect { stroke:CanvasText; }
+}

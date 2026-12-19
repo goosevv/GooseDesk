@@ -1,6 +1,8 @@
 mod ai_preview;
 mod api;
 mod blank_map_menu;
+mod branch_recipe;
+mod branch_templates;
 mod canvas;
 mod card_relations;
 mod codex_desktop;
@@ -11,13 +13,16 @@ mod icons;
 mod language_picker;
 mod locale;
 mod model;
+mod motion;
 mod next_step;
 mod node_menu;
 mod project_actions;
 mod project_links;
+mod project_map;
 mod search;
 mod titlebar;
 mod tree_export;
+mod undo_shortcut;
 mod update_control;
 mod workspace_nav;
 mod workspace_transfer;
@@ -50,6 +55,7 @@ impl Dialog {
 #[derive(Copy, Clone)]
 struct App {
     ws: RwSignal<Option<Workspace>>,
+    undo_runtime: StoredValue<undo_shortcut::Runtime>,
     busy: RwSignal<bool>,
     error: RwSignal<String>,
     notice: RwSignal<Option<W>>,
@@ -59,10 +65,14 @@ struct App {
     node: RwSignal<String>,
     lang: RwSignal<Lang>,
     dark: RwSignal<bool>,
+    motion: RwSignal<motion::Preferences>,
+    motion_open: RwSignal<bool>,
     side: RwSignal<bool>,
     finder: RwSignal<bool>,
     daily_open: RwSignal<bool>,
+    project_map_open: RwSignal<bool>,
     transfer_open: RwSignal<bool>,
+    template_scope: RwSignal<Option<branch_templates::Scope>>,
     finder_query: RwSignal<String>,
     finder_active: RwSignal<usize>,
     branch_scope: RwSignal<bool>,
@@ -75,6 +85,7 @@ struct App {
     folded: RwSignal<Vec<String>>,
     dialog: RwSignal<Option<Dialog>>,
     canvas_dialog: RwSignal<Option<canvas::NodeAction>>,
+    branch_list: RwSignal<Option<branch_recipe::ListTarget>>,
     relations: RwSignal<Option<card_relations::Scope>>,
     project_action: RwSignal<Option<project_actions::Action>>,
     canvas_comment_focus: RwSignal<Option<String>>,
@@ -103,6 +114,7 @@ impl App {
     fn new() -> Self {
         Self {
             ws: RwSignal::new(None),
+            undo_runtime: StoredValue::new(undo_shortcut::Runtime::new()),
             busy: RwSignal::new(false),
             error: RwSignal::new(String::new()),
             notice: RwSignal::new(None),
@@ -112,10 +124,14 @@ impl App {
             node: RwSignal::new(String::new()),
             lang: RwSignal::new(Lang::parse(&setting("goosedesk.lang").unwrap_or_default())),
             dark: RwSignal::new(setting("goosedesk.theme").as_deref() == Some("dark")),
+            motion: RwSignal::new(motion::Preferences::load()),
+            motion_open: RwSignal::new(false),
             side: RwSignal::new(false),
             finder: RwSignal::new(false),
             daily_open: RwSignal::new(false),
+            project_map_open: RwSignal::new(false),
             transfer_open: RwSignal::new(false),
+            template_scope: RwSignal::new(None),
             finder_query: RwSignal::new(String::new()),
             finder_active: RwSignal::new(0),
             branch_scope: RwSignal::new(false),
@@ -128,6 +144,7 @@ impl App {
             folded: RwSignal::new(Vec::new()),
             dialog: RwSignal::new(None),
             canvas_dialog: RwSignal::new(None),
+            branch_list: RwSignal::new(None),
             relations: RwSignal::new(None),
             project_action: RwSignal::new(None),
             canvas_comment_focus: RwSignal::new(None),
@@ -195,8 +212,10 @@ impl App {
         }
         self.project.set(next_project);
         self.tree.set(next_tree);
+        let revision = workspace.revision;
         self.ws.set(Some(workspace));
         self.remember_selection();
+        undo_shortcut::refresh(*self, revision);
     }
     fn fail(&self, error: api::Error, when: W) {
         let start = self.label(if error.status == Some(409) {
@@ -524,17 +543,25 @@ impl App {
             self.busy.set(false);
         });
     }
-    fn undo(self) {
+    fn undo(self) -> bool {
         let Some(revision) = self.ws.with_untracked(|w| w.as_ref().map(|w| w.revision)) else {
-            return;
+            return false;
         };
-        if !self.begin() {
-            return;
+        if self.preview.with_untracked(|p| p.is_some()) || !self.begin() {
+            return false;
         }
         spawn_local(async move {
             match api::undo(revision).await {
                 Ok(w) => {
                     self.clear_preview();
+                    branch_recipe::before_undo(self, revision, &w);
+                    self.undo_runtime
+                        .get_value()
+                        .state
+                        .set(Some(api::UndoState {
+                            revision: w.revision,
+                            available: false,
+                        }));
                     self.receive(w);
                     self.notify(W::Restored);
                     if self.ai.get_untracked() {
@@ -545,6 +572,7 @@ impl App {
             }
             self.busy.set(false);
         });
+        true
     }
     fn notify(self, key: W) {
         let tick = self.notice_tick.get_untracked().wrapping_add(1);
@@ -631,18 +659,23 @@ impl App {
 fn Desk() -> impl IntoView {
     let a = App::new();
     let transfer = workspace_transfer::Transfer::new(a);
+    let has_workspace = Memo::new(move |_| a.ws.with(Option::is_some));
     a.choose_lang(a.lang.get_untracked());
     a.load();
     let _search_shortcut =
         leptos::leptos_dom::helpers::window_event_listener(leptos::ev::keydown, move |event| {
+            undo_shortcut::dispatch(a, &event);
             if (event.ctrl_key() || event.meta_key())
                 && (event.key().eq_ignore_ascii_case("k") || event.code() == "KeyK")
                 && a.dialog.get_untracked().is_none()
                 && a.canvas_dialog.get_untracked().is_none()
+                && a.branch_list.get_untracked().is_none()
                 && a.relations.get_untracked().is_none()
                 && a.project_action.get_untracked().is_none()
                 && !a.daily_open.get_untracked()
                 && !a.transfer_open.get_untracked()
+                && !a.motion_open.get_untracked()
+                && a.template_scope.get_untracked().is_none()
                 && web_sys::window()
                     .and_then(|w| w.document())
                     .and_then(|d| {
@@ -657,14 +690,17 @@ fn Desk() -> impl IntoView {
             }
         });
     view! {
-        <div class="desk" class:sidebar-hidden=move||a.side.get() data-theme=move||if a.dark.get() {"dark"} else {"light"}>
+        <div class="desk" class:sidebar-hidden=move||a.side.get() data-theme=move||if a.dark.get() {"dark"} else {"light"}
+            data-motion=move||a.motion.get().mode.token() data-motion-speed=move||a.motion.get().speed.token()
+            data-motion-controls=move||a.motion.get().controls.to_string() data-motion-panels=move||a.motion.get().panels.to_string()
+            data-motion-lines=move||a.motion.get().lines.to_string()>
             <aside class="sidebar" aria-label=move||a.s(W::Projects)>
                 <div class="wordmark caption-brand"><img src="/logo.svg" alt=""/><span>"GooseDesk"</span></div>
                 <button class="search search-trigger" aria-label=move||a.s(W::OpenSearch) aria-keyshortcuts="Control+K Meta+K" on:click=move|_|a.open_finder()>
                     <Icon name="search"/><span>{move||a.s(W::Search)}</span><kbd>"Ctrl K"</kbd></button>
                 <daily::Trigger a/>
-                <div class="rail-heading"><span>{move||a.s(W::Projects)}</span><button class="icon-button" title=move||a.s(W::NewProject) aria-label=move||a.s(W::NewProject)
-                    disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/></button></div>
+                <project_map::Trigger a/>
+                <div class="rail-heading"><span>{move||a.s(W::Projects)}</span></div>
                 <project_actions::Rail a/>
                 <button class="rail-new" disabled=move||a.ws.get().is_none() on:click=move|_|a.open_dialog(Dialog::Project)><Icon name="plus"/>{move||a.s(W::NewProject)}</button>
                 <div class="rail-bottom"><workspace_transfer::TransferTrigger transfer/><update_control::UpdateControl a/><language_picker::LanguagePicker a/></div>
@@ -675,8 +711,11 @@ fn Desk() -> impl IntoView {
                     <div class="error" role="alert"><span>{move||a.error.get()}</span><button class="secondary" on:click=move|_|a.load()>{move||a.s(W::Retry)}</button><button class="icon-button" aria-label=move||a.s(W::Close) on:click=move|_|a.error.set(String::new())><Icon name="close"/></button></div>
                 </Show>
                 {move||{
-                    if a.ws.with(|w|w.is_none()) {
+                    if !has_workspace.get() {
                         return view!{<section class="empty"><h1>"GooseDesk"</h1><p>{move||if a.busy.get(){a.s(W::Loading)}else{a.s(W::Disconnected)}}</p></section>}.into_any();
+                    }
+                    if a.project_map_open.get() {
+                        return view!{<project_map::Constellation a/>}.into_any();
                     }
                     let p=a.project.get();
                     let project=a.ws.with(|w|w.as_ref()?.projects.iter().find(|row|row.id==p).cloned());
@@ -690,10 +729,13 @@ fn Desk() -> impl IntoView {
             <Show when=move||a.dialog.get().is_some_and(Dialog::is_quick_child)><daily::QuickChild a/></Show>
             <Show when=move||a.daily_open.get()><daily::DailyDialog a/></Show>
             <Show when=move||a.canvas_dialog.get().is_some()><canvas::ActionDialog a/></Show>
+            <Show when=move||a.branch_list.get().is_some()><branch_recipe::BranchListDialog a/></Show>
             <Show when=move||a.project_action.get().is_some()><project_actions::ActionDialog a/></Show>
             <Show when=move||a.finder.get()><workspace_nav::Finder a/></Show>
             <Show when=move||a.relations.get().is_some()><card_relations::Dialog a/></Show>
+            <Show when=move||a.template_scope.with(Option::is_some)><branch_templates::TemplateDialog a/></Show>
             <workspace_transfer::TransferDialog transfer/>
+            <Show when=move||a.motion_open.get()><motion::Settings a/></Show>
         </div>
     }
 }
@@ -776,6 +818,7 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
             <button class="icon-button" title=move||a.s(W::NewTree) aria-label=move||a.s(W::NewTree) disabled=move||a.busy.get()||a.preview.get().is_some() on:click=move|_|a.open_dialog(Dialog::Tree)><Icon name="plus"/></button>
             </div>
             <div class="view-tabs">
+                <branch_templates::ShelfButton a/>
                 <tree_export::TreeExport a/>
                 <button class:current=move||!a.list.get() aria-pressed=move||(!a.list.get()).to_string() on:click=move|_|a.list.set(false)><Icon name="network"/>{move||a.s(W::Map)}</button>
                 <button class:current=move||a.list.get() aria-pressed=move||a.list.get().to_string() on:click=move|_|a.list.set(true)><Icon name="list-tree"/>{move||a.s(W::List)}</button>
@@ -827,7 +870,7 @@ fn List(a: App, tree: Tree) -> impl IntoView {
                 on:contextmenu=move|e|menu.pointer(node.get_value(),e)
                 on:keydown=move|e|menu.keyboard(node.get_value(),e)
                 on:click=move|_|a.choose_node(node.get_value())>
-                <Icon name=if p.node.kind=="task"{"square-check"}else{"git-branch"}/><strong>{p.node.title}</strong>
+                <Icon name=if p.node.kind=="task"{icons::task_icon(&status_value)}else{"git-branch"}/><strong>{p.node.title}</strong>
                 <small data-status=p.node.status>{move||status(a.lang.get(),&status_value)}</small></button>}
         }).collect_view()}
         <NodeMenu state=menu/>

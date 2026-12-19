@@ -443,7 +443,7 @@ pub(crate) fn NodeMenu(state: NodeMenuState) -> impl IntoView {
                  on:contextmenu=move|e|e.prevent_default()>
                 <div class="canvas-menu node-context-menu" role="menu" aria-label=move||a.s(W::CanvasActions)
                     style=move||{
-                        let space=if state.status_open.get(){450}else{300};
+                        let space=if state.status_open.get(){490}else{340};
                         format!("left:{}px;--node-menu-top:{}px",target.x,target.y.clamp(4,(target.viewport_height-space).max(4)))
                     }
                     on:pointerdown=move|e|e.stop_propagation() on:keydown=move|e|state.menu_keyboard(e,false)>
@@ -473,8 +473,11 @@ pub(crate) fn NodeMenu(state: NodeMenuState) -> impl IntoView {
                         on:click=move|_|state.activate(Command::Edit)><Icon name="pencil"/>{move||a.s(W::CanvasNotes)}</button>
                     <button type="button" role="menuitem" tabindex="-1" id="node-menu-create-subtask" aria-haspopup="dialog"
                         on:click=move|_|state.activate(Command::CreateSubtask)><Icon name="plus"/>{move||a.s(W::CanvasCreateSubtask)}</button>
+                    <button type="button" role="menuitem" tabindex="-1" id="node-menu-branch-list" aria-haspopup="dialog"
+                        on:click={let node=target.node.clone();let trigger=target.trigger.clone();move|_| {state.close(false);crate::branch_recipe::open(a,node.clone(),trigger.clone());}}><Icon name="list-tree"/>{move||crate::branch_recipe::label(a.lang.get())}</button>
                     <button type="button" role="menuitem" tabindex="-1" id="node-menu-duplicate"
                         on:click=move|_|state.duplicate()><Icon name="copy"/>{move||a.s(W::CanvasDuplicate)}</button>
+                    <crate::branch_templates::SaveMenu a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(false))/>
                     <crate::card_relations::MenuItem a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(false))/>
                     <crate::codex_desktop::HandoffNodeMenu a=a node_id=target.node.clone() close_menu=Callback::new(move |()|state.close(true))/>
                     <button type="button" role="menuitem" tabindex="-1" class="is-danger" id="canvas-menu-2"

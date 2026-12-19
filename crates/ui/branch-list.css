@@ -1,0 +1,16 @@
+.branch-list{width:min(690px,100%)}
+.branch-list-target{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.branch-list-target strong{color:var(--ink);overflow-wrap:anywhere;font-weight:600}
+.branch-list-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch;margin-top:16px}
+.branch-list-grid>div{min-width:0}
+.branch-list-grid .field{margin-top:0}
+.branch-list textarea{font:13px/1.55 ui-monospace,Consolas,monospace;tab-size:4;min-height:145px;max-height:42vh}
+.branch-list-preview{padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.branch-list-preview h3{font-size:13px;margin:0 0 6px;font-weight:600}
+.branch-list-count,.branch-list-hint,.branch-list-error{font-size:12px;margin:8px 0 0}
+.branch-list-count,.branch-list-hint{color:var(--muted)}
+.branch-list-error{color:var(--danger)}
+.branch-list-items{list-style:none;padding:0;margin:8px 0 0;max-height:min(29vh,250px);overflow:auto}
+.branch-list-items li{display:flex;gap:6px;padding:4px 0;padding-inline-start:calc(var(--branch-indent) * 9px);overflow-wrap:anywhere;font-size:13px}
+.branch-list-items .ico{height:14px;width:14px;color:var(--accent);margin-top:2px}
+@media(max-width:550px){.branch-list-grid{grid-template-columns:1fr;gap:12px}.branch-list-items{max-height:23vh}}

@@ -47,9 +47,6 @@
 @media (max-width:650px) {
   .appbar-status{max-width:42vw;}
 }
-@media (prefers-reduced-motion:no-preference) {
-  .search.search-trigger,.language-button,.language-option{transition:background-color 120ms ease,color 120ms ease;}
-}
 
 
 /* Reserve room for the map: two compact top rows and a shorter inspector rail. */

@@ -26,6 +26,8 @@ pub(crate) struct Layout {
     offsets: BTreeMap<String, Point>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     previous: BTreeMap<String, Option<Point>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) previous_revision: Option<u64>,
 }
 
 impl Layout {
@@ -68,12 +70,50 @@ impl Layout {
         store.set_item(&batch_key(tree), &encoded).ok()
     }
 
+    /// Offset compensation because the automatic base moved, not a manual
+    /// group move. Translate any pre-existing drag Undo coordinates too.
+    pub(super) fn rebase_for_recipe(
+        tree: &str,
+        updates: BTreeMap<String, (Point, Point)>,
+        removed: &[&str],
+    ) -> bool {
+        if updates.is_empty() && removed.is_empty() {
+            return true;
+        }
+        let Some(store) = storage() else {
+            return false;
+        };
+        let Some(mut layout) = Self::read(&store, tree) else {
+            return false;
+        };
+        let mut keep_undo = true;
+        for (id, (delta, offset)) in updates {
+            if let Some(previous) = layout.previous.get_mut(&id) {
+                let point = super::placed(previous.unwrap_or_default(), delta);
+                if valid(point) {
+                    *previous = Some(point);
+                } else {
+                    keep_undo = false;
+                }
+            }
+            layout.offsets.insert(id, offset);
+        }
+        if !keep_undo || removed.iter().any(|id| layout.previous.contains_key(*id)) {
+            layout.clear_previous();
+        }
+        for id in removed {
+            layout.offsets.remove(*id);
+        }
+        layout.save(&store, tree).is_some()
+    }
+
     /// Check the effective origins again so, for instance, a move in a second
     /// GooseDesk window cannot silently overwrite a newer placement.
     pub(super) fn move_cards(
         tree: &str,
         from: &BTreeMap<String, Point>,
         delta: Point,
+        workspace_revision: Option<u64>,
     ) -> Option<Self> {
         let store = storage()?;
         let mut layout = Self::read(&store, tree)?;
@@ -100,16 +140,22 @@ impl Layout {
             }
             if layout.previous.contains_key(id) {
                 // Do not offer undo of a group since changed individually.
-                layout.previous.clear();
+                layout.clear_previous();
             }
         } else {
             layout.previous = to.iter().map(|(id, old, _)| (id.clone(), *old)).collect();
+            layout.previous_revision = workspace_revision;
         }
         layout
             .offsets
             .extend(to.into_iter().map(|(id, _, p)| (id, p)));
         layout.save(&store, tree)?;
         Some(layout)
+    }
+
+    fn clear_previous(&mut self) {
+        self.previous.clear();
+        self.previous_revision = None;
     }
 
     pub(super) fn undo(
@@ -123,6 +169,7 @@ impl Layout {
             return None;
         }
         let mut restored = BTreeMap::new();
+        layout.previous_revision = None;
         for (id, old) in std::mem::take(&mut layout.previous) {
             let value = old.unwrap_or_default();
             // Persist the actual old coordinate, even if a stale singleton

@@ -174,9 +174,11 @@ pub(super) fn Titlebar(a: App) -> impl IntoView {
             <span class="appbar-status" role="status" aria-live="polite" aria-atomic="true">
                 {move||a.notice.get().map(|key|view!{{(key!=W::ExportCancelled).then(||view!{<Icon name="check"/>})}<span>{a.s(key)}</span>})}
             </span>
+            <crate::motion::Trigger a/>
             <crate::codex_desktop::CodexSettingsButton a/>
             <button class="icon-button" title=move||a.s(W::Undo) aria-label=move||a.s(W::Undo)
-                disabled=move||a.busy.get()||a.ws.get().is_none()||a.preview.get().is_some() on:click=move|_|a.undo()><Icon name="undo-2"/></button>
+                aria-keyshortcuts="Control+Z Meta+Z"
+                disabled=move||a.busy.get()||crate::undo_shortcut::history(a,true)!=Some(true)||a.preview.get().is_some() on:click=move|_|{a.undo();}><Icon name="undo-2"/></button>
             <button class="icon-button" title=move||a.s(W::Theme) aria-label=move||a.s(W::Theme)
                 on:click=move|_|a.toggle_theme()>{move|| if a.dark.get() {view!{<Icon name="sun"/>}}else{view!{<Icon name="moon"/>}}}
             </button>

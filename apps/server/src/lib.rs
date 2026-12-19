@@ -1,5 +1,7 @@
 //! Same-origin API and static UI for the loopback-only GooseDesk service.
+mod branch_recipe;
 pub mod runtime;
+mod templates;
 mod transfer;
 use axum::{
     Json, Router,
@@ -41,11 +43,14 @@ pub fn router_with_extra(store: Store, web_dir: PathBuf, port: u16, extra: Route
         .route("/api/export", get(export))
         .route("/api/patch/preview", post(preview))
         .route("/api/patch/apply", post(apply))
+        .route("/api/branch-recipe/insert", post(branch_recipe::insert))
         .route("/api/baseline", post(baseline))
         .route("/api/checkpoints", get(checkpoints))
         .route("/api/checkpoints/preview", post(preview_checkpoint))
         .route("/api/checkpoints/restore", post(restore_checkpoint))
         .route("/api/undo", post(undo))
+        .merge(templates::routes())
+        .route("/api/workspace/undo-state", get(undo_state))
         .merge(transfer::routes())
         .fallback_service(ServeDir::new(web_dir))
         .with_state(state.clone())
@@ -346,6 +351,20 @@ async fn restore_checkpoint(
     )?))
 }
 
+#[derive(Serialize)]
+struct UndoState {
+    revision: u64,
+    available: bool,
+}
+
+async fn undo_state(State(state): State<App>) -> Result<Json<UndoState>, ApiError> {
+    let (revision, available) = store(&state)?.undo_state()?;
+    Ok(Json(UndoState {
+        revision,
+        available,
+    }))
+}
+
 #[derive(Deserialize)]
 struct UndoRevision {
     base_revision: u64,
@@ -406,6 +425,62 @@ mod tests {
             let response = app().oneshot(b.body(Body::empty()).unwrap()).await.unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
         }
+    }
+
+    #[tokio::test]
+    async fn recipe_insert_is_fenced_atomic_and_single_undo() {
+        let app = app();
+        let read_workspace =
+            || async { body(send(&app, Method::GET, "/api/workspace", None).await).await };
+        let original = read_workspace().await;
+        let project = &original["projects"][0];
+        let tree = &project["trees"][0];
+        let mut request = json!({
+            "base_revision": original["revision"], "project_id": project["id"], "tree_id": tree["id"],
+            "parent_id": tree["nodes"][0]["id"], "recipe": { "nodes": [
+                {"title":"Сборка","parent":null}, {"title":"Перевірити","parent":0}, {"title":"Release","parent":null}
+            ] }
+        });
+        let endpoint = "/api/branch-recipe/insert";
+        request["recipe"]["nodes"][2]["parent"] = json!(2);
+        assert_eq!(
+            send(&app, Method::POST, endpoint, Some(request.clone()))
+                .await
+                .status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(read_workspace().await, original);
+        request["recipe"]["nodes"][2]["parent"] = Value::Null;
+        let response = send(&app, Method::POST, endpoint, Some(request.clone())).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let result = body(response).await;
+        let ids = result["inserted_ids"].as_array().unwrap();
+        assert_eq!(ids.len(), 3);
+        let saved = result["workspace"].clone();
+        let after = &saved["projects"][0]["trees"][0]["nodes"];
+        let new = &after.as_array().unwrap()[tree["nodes"].as_array().unwrap().len()..];
+        assert_eq!(new[1]["parent_id"], ids[0]);
+        assert_eq!(new[1]["status"], "todo");
+        assert_eq!(
+            send(&app, Method::POST, endpoint, Some(request))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(read_workspace().await, saved);
+        let revision = saved["revision"].as_u64().unwrap();
+        let undo = body(
+            send(
+                &app,
+                Method::POST,
+                &format!("/api/undo?base_revision={revision}"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(undo["projects"], original["projects"]);
+        assert_eq!(undo["revision"], revision + 1);
     }
 
     #[tokio::test]

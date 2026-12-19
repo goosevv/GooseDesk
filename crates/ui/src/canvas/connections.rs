@@ -6,7 +6,7 @@ use crate::{
     model::{CardLink, Place},
 };
 use leptos::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
 struct End {
@@ -96,7 +96,35 @@ fn supplementary(from: (i32, i32, i32), to: (i32, i32, i32)) -> String {
     format!("M {x} {y} C {cx} {cy}, {dx} {dy}, {ex} {ey}")
 }
 
+/// Map the selected card to the destination IDs of its visible parent edges.
+fn route_to_root(parents: &HashMap<String, String>, selected: &str) -> HashSet<String> {
+    let mut route = HashSet::new();
+    let mut child = selected;
+    while let Some(parent) = parents.get(child) {
+        if !route.insert(child.to_owned()) {
+            // A malformed cycle is not a route. The domain also rejects cycles.
+            return HashSet::new();
+        }
+        child = parent;
+    }
+    route
+}
+
 pub(super) fn render(a: App, input: CanvasInput, edges: Vec<Edge>) -> impl IntoView {
+    let parents = StoredValue::new(
+        edges
+            .iter()
+            .filter(|edge| !edge.additional)
+            .map(|edge| (edge.target.id.clone(), edge.source.id.clone()))
+            .collect(),
+    );
+    let route = Memo::new(move |_| {
+        if input.marks_count() > 0 || a.preview.with(Option::is_some) {
+            return HashSet::new();
+        }
+        a.node
+            .with(|node| parents.with_value(|links| route_to_root(links, node)))
+    });
     view! {
         <defs>
             <marker id="goosedesk-supplementary-arrow" viewBox="0 0 8 8" refX="7" refY="4"
@@ -111,7 +139,7 @@ pub(super) fn render(a: App, input: CanvasInput, edges: Vec<Edge>) -> impl IntoV
             let additional=edge.additional;
             view!{
                 <path class="connection" class:supplementary-connection=additional
-                    class:selected=move||a.node.with(|node|*node==active)
+                    class:atlas-route=move||!additional && route.with(|path|path.contains(&active))
                     data-edge-type=if additional{"supplementary"}else{"parent"}
                     data-edge-source=source_id data-edge-target=target_id
                     data-edge-status=edge.status
@@ -133,6 +161,33 @@ pub(super) fn render(a: App, input: CanvasInput, edges: Vec<Edge>) -> impl IntoV
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_route_covers_ancestors_but_not_siblings_or_other_trees() {
+        let parents = HashMap::from([
+            ("branch".into(), "root".into()),
+            ("leaf".into(), "branch".into()),
+            ("sibling".into(), "root".into()),
+            ("other_leaf".into(), "other_root".into()),
+        ]);
+        assert_eq!(
+            route_to_root(&parents, "leaf"),
+            HashSet::from(["leaf".into(), "branch".into()])
+        );
+        assert_eq!(
+            route_to_root(&parents, "other_leaf"),
+            HashSet::from(["other_leaf".into()])
+        );
+        for no_route in ["root", "unknown", ""] {
+            assert!(route_to_root(&parents, no_route).is_empty());
+        }
+    }
+
+    #[test]
+    fn malformed_routes_stop_at_cycles() {
+        let parents = HashMap::from([("a".into(), "b".into()), ("b".into(), "a".into())]);
+        assert!(route_to_root(&parents, "a").is_empty());
+    }
 
     #[test]
     fn supplementary_curves_end_outside_the_target() {

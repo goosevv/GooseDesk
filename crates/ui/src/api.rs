@@ -145,6 +145,20 @@ pub async fn apply(patch: &Value) -> Result<Workspace, Error> {
     )
     .await
 }
+#[derive(Clone, Copy, Deserialize)]
+pub(crate) struct UndoState {
+    pub(crate) revision: u64,
+    pub(crate) available: bool,
+}
+pub(crate) async fn undo_state() -> Result<UndoState, Error> {
+    decode(
+        Request::get("/api/workspace/undo-state")
+            .send()
+            .await
+            .map_err(net)?,
+    )
+    .await
+}
 pub async fn undo(revision: u64) -> Result<Workspace, Error> {
     decode(
         Request::post(&format!("/api/undo?base_revision={revision}"))

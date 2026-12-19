@@ -176,7 +176,7 @@ pub(super) fn Rail(a: App) -> impl IntoView {
                 let count = projects.len();
                 projects.into_iter().enumerate().map(|(index,(id,title))| {
                     let id = StoredValue::new(id);
-                    let selected = id.with_value(|p| p == &active);
+                    let selected = !a.project_map_open.get() && id.with_value(|p| p == &active);
                     view! {
                         <div class="project-order-row" class:project-has-grip={count>1}
                             class:project-order-origin=move||id.with_value(|id|reorder.is_origin(id))

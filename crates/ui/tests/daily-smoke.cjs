@@ -38,18 +38,29 @@ const server=spawn(exe,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GOOSE
         const errors=[];
         page.on('pageerror',e=>errors.push(String(e)));
         const n=(id,parent_id,title,status='todo',next_step='')=>({id,parent_id,title,status,next_step,kind:'task',notes:'',comments:[]});
-        const p=(id,title,treeId,treeTitle,nodes)=>({id,title,trees:[{id:treeId,title:treeTitle,nodes}]});
+        const p=(id,title,treeId,treeTitle,nodes,links=[])=>({id,title,trees:[{id:treeId,title:treeTitle,nodes,links}]});
+        const edge=(id,source_id,target_id)=>({id,source_id,target_id});
         const projects=[
             p('tv','GooseTV','tv-map','QA Release',[
                 n('tv-root',null,'Samsung'),
                 n('tv-layer','tv-root','Playback'),
                 n('tv-det','tv-layer','Resume test','doing','Return from Home, then check position'),
                 n('tv-hold','tv-root','Existing later test','todo','Later'),
-                n('tv-done','tv-root','Finished bug','done','Keep out')
-            ]),
+                n('tv-done','tv-det','Finished bug','done','Keep out'),
+                n('tv-frozen','tv-det','Deferred case','frozen','Keep out'),
+                n('tv-from','tv-root','Incoming case')
+            ],[edge('incoming-manual','tv-from','tv-det')]),
             p('office','Office','office-map','Planning',[
                 n('office-root',null,'Backlog'),
-                n('office-active','office-root','Resume test','doing','')
+                n('office-active','office-root','Resume test','doing',''),
+                n('office-run','office-root','Run regression','doing',''),
+                n('office-first','office-run','First browser check'),
+                n('office-extra','office-root','Extra browser check'),
+                n('office-inbound','office-root','Document launch','doing','Legacy fallback')
+            ],[
+                edge('related-regression','office-run','office-extra'),
+                edge('incoming-office','office-extra','office-active'),
+                edge('related-only','office-inbound','office-extra')
             ])
         ];
         const response=await page.request.put(url+'/api/workspace',{data:{revision:0,projects}});
@@ -65,7 +76,18 @@ const server=spawn(exe,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GOOSE
         await queue.press('Enter');
         let dialog=page.getByRole('dialog',{name:'В работе',exact:true});
         await dialog.waitFor();
-        assert.equal(await dialog.locator('.daily-row').count(),2);
+        assert.equal(await dialog.locator('.daily-row').count(),4);
+        assert.deepEqual(await dialog.locator('.daily-source strong').allTextContents(),
+            ['Resume test','Run regression','Document launch','Resume test']);
+        assert.equal(await dialog.locator('button button').count(),0);
+        const tvManual=dialog.locator('.daily-row').filter({hasText:'GooseTV'});
+        assert.equal(await tvManual.getByRole('button').count(),1);
+        assert.equal(await tvManual.locator('button.daily-next').count(),0);
+        const plan=dialog.locator('.daily-row').filter({hasText:'Run regression'});
+        await plan.getByRole('button',{name:'Следующий шаг: First browser check',exact:true}).waitFor();
+        assert.equal(await plan.getByText('Extra browser check',{exact:true}).count(),0);
+        await dialog.getByRole('button',{name:'Следующий шаг: Extra browser check',exact:true}).waitFor();
+        assert.equal(await dialog.getByText('Legacy fallback',{exact:true}).count(),0);
         await dialog.getByText('GooseTV › QA Release › Samsung › Playback',{exact:true}).waitFor();
         await dialog.getByText('Следующий шаг: Return from Home, then check position',{exact:true}).waitFor();
         await dialog.getByText('Следующий шаг не задан',{exact:true}).waitFor();
@@ -82,6 +104,45 @@ const server=spawn(exe,[],{cwd:root,env:{...process.env,GOOSEDESK_PORT:'0',GOOSE
         await page.getByRole('heading',{name:'Office',exact:true}).waitFor();
         await page.locator('#canvas-node-office-active.selected').waitFor();
         console.log('cross-project / same title / no planned or finished / deep folded route / mouse and keyboard');
+
+        // Jump to a folded direct child in the current tree by keyboard.
+        const runFold=page.locator('#fold-office-run');
+        await runFold.click();
+        await page.locator('#canvas-node-office-first').waitFor({state:'detached'});
+        await queue.click();
+        dialog=page.getByRole('dialog',{name:'В работе',exact:true});
+        const sourceButton=dialog.getByRole('button',{name:/Office.*Planning.*Backlog.*Run regression/});
+        // Opening the dialog schedules initial focus on the next animation frame.
+        // Wait for it before tabbing so the opening callback cannot steal test focus.
+        const focused=page.locator(':focus');
+        await dialog.locator('.daily-close').and(focused).waitFor();
+        await page.keyboard.press('Tab');
+        await dialog.locator('.daily-source').first().and(focused).waitFor();
+        await page.keyboard.press('Tab');
+        await sourceButton.and(focused).waitFor();
+        await page.keyboard.press('Tab');
+        const direct=dialog.getByRole('button',{name:'Следующий шаг: First browser check',exact:true});
+        await direct.and(focused).waitFor();
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({state:'hidden'});
+        await page.locator('#canvas-node-office-first.selected').waitFor();
+        assert.equal(await runFold.getAttribute('aria-expanded'),'true');
+        await page.waitForFunction(()=>document.activeElement.id==='canvas-node-office-first');
+        // A row itself still opens the source, and the inspector reports the same step.
+        await queue.click();
+        await sourceButton.click();
+        await page.locator('#canvas-node-office-run.selected').waitFor();
+        const nextInInspector=page.getByRole('button',{name:'First browser check',exact:true});
+        await nextInInspector.waitFor();
+
+        // The outgoing-link-only row can jump from a different project.
+        await page.getByRole('button',{name:/GooseTV/}).click();
+        await queue.click();
+        await dialog.getByRole('button',{name:'Следующий шаг: Extra browser check',exact:true}).click();
+        await dialog.waitFor({state:'hidden'});
+        await page.getByRole('heading',{name:'Office',exact:true}).waitFor();
+        await page.locator('#canvas-node-office-extra.selected').waitFor();
+        console.log('linked title / rank / folded child and selected tree / Tab + Enter / inspector parity / cross-project outgoing link');
 
         // Quick child: cancellation does not write, and a folded branch expands only on success.
         await page.getByRole('button',{name:/GooseTV/}).click();

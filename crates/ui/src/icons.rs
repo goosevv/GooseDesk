@@ -1,4 +1,13 @@
 use leptos::prelude::*;
+// A completion mark means the task is actually done, in both map and list views.
+pub(crate) fn task_icon(status: &str) -> &'static str {
+    if status == "done" {
+        "square-check"
+    } else {
+        "square"
+    }
+}
+
 #[component]
 pub fn Icon(name: &'static str) -> impl IntoView {
     let shapes = match name {
@@ -81,6 +90,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
             r#"<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 6L9 17l-5-5"/>"#
         }
         "chevron-right" => r#"<path d="m9 18 6-6-6-6"/>"#,
+        "square" => r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#,
         "square-check" => {
             r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>"#
         }

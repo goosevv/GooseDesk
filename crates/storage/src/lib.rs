@@ -1,4 +1,5 @@
 //! SQLite persistence. Mutations and their one-level undo snapshot are atomic.
+pub mod templates;
 pub mod transfer;
 use goosedesk_core::{ModelError, Node, Tree, Workspace};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -109,6 +110,7 @@ impl Store {
             tx.execute("ALTER TABLE checkpoints ADD COLUMN sibling_order TEXT", [])?;
         }
         transfer::ensure_tables(&tx)?;
+        templates::ensure_table(&tx)?;
         let initial = if seed_demo {
             Workspace::demo()
         } else {
@@ -274,6 +276,23 @@ impl Store {
         let next = commit_change(&tx, &before, next)?;
         tx.commit()?;
         Ok(next)
+    }
+
+    /// Both values come from the same row, without deserializing Undo history.
+    pub fn undo_state(&self) -> Result<(u64, bool), StorageError> {
+        #[derive(serde::Deserialize)]
+        struct Revision {
+            revision: u64,
+        }
+        let (snapshot, available): (String, bool) = self.0.query_row(
+            "SELECT snapshot, previous IS NOT NULL FROM workspace WHERE singleton=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok((
+            serde_json::from_str::<Revision>(&snapshot)?.revision,
+            available,
+        ))
     }
 
     pub fn undo(&mut self, expected_revision: u64) -> Result<Workspace, StorageError> {

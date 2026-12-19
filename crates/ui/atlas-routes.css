@@ -1,0 +1,51 @@
+/* Let the project route carry the color; keep the work surface calm. */
+.desk .canvas-map .node {
+  box-shadow: none;
+}
+.desk .canvas-map .node strong {
+  font-weight: 500;
+}
+.desk .canvas-map .node:not([data-card-kind=task]) strong {
+  font-weight: 640;
+}
+.desk .canvas-map .node[data-card-kind=task] .ico {
+  color: var(--muted);
+}
+.desk .canvas-map .node:not(.selected, .group-selected, .affected, .parent-link-target):hover {
+  background: var(--card);
+  border-color: var(--active-border);
+}
+.desk .canvas-map .node:is(.selected, .group-selected) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.desk .canvas-map .node.canvas-dragging {
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.desk .canvas-map .node.group-selected.canvas-dragging {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 8px 24px var(--shadow);
+}
+.desk :is(.canvas-map .node, .list-node):focus-visible:not([data-atlas-pointer-focus]) {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.desk .canvas-map .node[data-atlas-pointer-focus]:focus-visible:not(.affected, .parent-link-target, .parent-link-blocked) {
+  outline: none;
+}
+/* Keyboard focus must not erase the dashed preview or invalid drop warning. */
+.desk :is(.canvas-map .node, .list-node).affected:focus-visible:not([data-atlas-pointer-focus]) {
+  outline: 2px dashed var(--warn);
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.desk .canvas-map .node.parent-link-blocked:focus-visible:not([data-atlas-pointer-focus]) {
+  outline: 1px dashed var(--danger);
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+/* Leave status hues, dashes and motion in canvas-interactions.css. */
+.canvas-map .connection.atlas-route {
+  stroke-width: 3;
+}
+.desk .rail-heading {
+  min-height: 24px;
+  font-weight: 550;
+}

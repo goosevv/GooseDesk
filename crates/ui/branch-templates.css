@@ -1,0 +1,8 @@
+.template-dialog {width:min(34rem,calc(100vw - 2rem));max-height: min(80vh,42rem);overflow:auto}
+.template-dialog .template-label {display:grid;gap:.4rem;margin:.75rem 0;font-weight:600}
+.template-dialog .template-label input,.template-dialog .template-label select {width:100%}
+.template-preview {list-style:none;max-height:30vh;overflow:auto;padding:0;margin:.5rem 0}
+.template-preview li {border-inline-start:2px solid var(--line);padding:.25rem .65rem;overflow-wrap:anywhere}
+.template-row {display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+.template-row .template-delete {margin-inline-start:auto}
+.template-dialog .template-actions {display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem}

@@ -37,6 +37,7 @@ impl App {
         self.project.set(project);
         self.tree.set(tree);
         self.node.set(if ok { stored } else { String::new() });
+        self.project_map_open.set(false);
         self.remember_selection();
     }
     pub(super) fn choose_node(self, id: String) {
