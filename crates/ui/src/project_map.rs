@@ -73,13 +73,19 @@ fn default_point(index: usize, total: usize) -> Point {
 
 fn summarize(project: &Project, index: usize, total: usize) -> ProjectCard {
     let mut statuses = [0; 4];
-    for n in project.trees.iter().flat_map(|t| &t.nodes) {
-        match n.status.as_str() {
-            "todo" => statuses[0] += 1,
-            "doing" => statuses[1] += 1,
-            "done" => statuses[2] += 1,
-            "frozen" => statuses[3] += 1,
-            _ => {}
+    for tree in &project.trees {
+        let frozen = tree.frozen_ids();
+        for node in &tree.nodes {
+            if frozen.contains(node.id.as_str()) {
+                statuses[3] += 1;
+            } else {
+                match node.status.as_str() {
+                    "todo" => statuses[0] += 1,
+                    "doing" => statuses[1] += 1,
+                    "done" => statuses[2] += 1,
+                    _ => {}
+                }
+            }
         }
     }
     ProjectCard {

@@ -223,6 +223,7 @@ words! {
     Doing => "В работе" | "У роботі" | "In progress",
     Done => "Готово" | "Готово" | "Done",
     Frozen => "Заморожено" | "Заморожено" | "Frozen",
+    FrozenByParent => "Заморожено родительской веткой" | "Заморожено батьківською гілкою" | "Frozen by a parent branch",
     Idea => "Идея" | "Ідея" | "Idea",
     Task => "Задача" | "Завдання" | "Task",
     Milestone => "Этап" | "Етап" | "Milestone",

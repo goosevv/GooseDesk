@@ -833,11 +833,14 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
                 {move||{
                     let tree=a.tree_view();
                     match tree {
-                        Some(mut tree) if !tree.nodes.is_empty() => if a.list.get(){view!{<List a tree/>}.into_any()}else{
+                        Some(mut tree) if !tree.nodes.is_empty() => {
+                            tree.mark_frozen_for_display();
+                            if a.list.get(){view!{<List a tree/>}.into_any()}else{
                             let folded=a.folded.get();
                             let parents=tree.nodes.iter().filter_map(|n|n.parent_id.clone()).collect::<std::collections::HashSet<_>>();
                             model::hide_folded(&mut tree, &folded);
                             view!{<canvas::Graph a tree parents/>}.into_any()
+                            }
                         },
                         Some(_) if !a.list.get() => view!{<blank_map_menu::EmptyMap a/>}.into_any(),
                         Some(_) => view!{<section class="empty mini"><Icon name="git-branch"/><p>{move||a.s(W::EmptyTree)}</p><button class="primary" on:click=move|_|a.open_dialog(Dialog::Node)><Icon name="plus"/>{move||a.s(W::NewNode)}</button></section>}.into_any(),
@@ -886,14 +889,19 @@ fn Inspector(a: App) -> impl IntoView {
             match node.zip(tree.as_ref()) {
                 Some((node,tree))=> {
                     let kind_code=node.kind;
-                    let status_code=node.status; let status_color=status_code.clone();
+                    let frozen=tree.frozen_ids().contains(node.id.as_str());
+                    let inherited=frozen && node.status!="frozen";
+                    let status_code=if frozen {"frozen".into()} else {node.status};
+                    let status_color=status_code.clone();
                     let target=next_step::linked_step(tree,&node.id).map(|n|(n.id.clone(),n.title.clone()));
                     view!{
                         <div class="selected-detail"><small class="quiet">{move||a.s(W::Selected)}</small><h2>{node.title}</h2>
                             <div class="detail-state"><span>{move||kind(a.lang.get(), &kind_code)}</span><small data-status=status_color>{move||status(a.lang.get(),&status_code)}</small></div>
+                            {inherited.then(||view!{<small class="quiet frozen-branch-hint">{move||a.s(W::FrozenByParent)}</small>})}
                             <card_relations::ProjectBadge a project_id=node.linked_project_id.clone()/>
                         </div>
-                        <div class="selected-next"><next_step::NextStep a source=node.id.clone() target manual=node.next_step/>
+                        <div class="selected-next">
+                            {(!frozen).then(||view!{<next_step::NextStep a source=node.id.clone() target manual=node.next_step/>})}
                         <span class="inspector-note">{node.notes}</span><canvas::Comments a node_id=node.id comments=node.comments/></div>
                         <div class="inspector-node-actions">
                             <button class="secondary quick-child-trigger" disabled=move||a.preview.get().is_some()||a.busy.get()

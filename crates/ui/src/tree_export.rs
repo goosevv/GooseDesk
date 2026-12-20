@@ -426,7 +426,11 @@ fn render(tree: &Tree, options: Options, lang: Lang) -> std::result::Result<Html
         statuses,
         dark,
     } = options;
-    let mut positions = canvas::base_layout(tree);
+    let mut display = tree.clone();
+    if statuses {
+        display.mark_frozen_for_display();
+    }
+    let mut positions = canvas::base_layout(&display);
     let layout = canvas::Layout::load(&tree.id);
     for p in &mut positions {
         if let Some((x, y)) = layout.offset(&tree.id, &p.node.id) {

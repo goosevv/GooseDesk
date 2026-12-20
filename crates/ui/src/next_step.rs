@@ -13,7 +13,10 @@ pub(super) struct LinkedSteps<'a>(HashMap<&'a str, &'a Node>);
 
 impl<'a> LinkedSteps<'a> {
     pub(super) fn new(tree: &'a Tree) -> Self {
-        let open = |node: &Node| matches!(node.status.as_str(), "todo" | "doing");
+        let frozen = tree.frozen_ids();
+        let open = |node: &Node| {
+            matches!(node.status.as_str(), "todo" | "doing") && !frozen.contains(node.id.as_str())
+        };
         let mut steps = HashMap::new();
         for node in tree.nodes.iter().filter(|n| open(n)) {
             if let Some(parent) = node.parent_id.as_deref().filter(|id| *id != node.id) {
@@ -24,6 +27,7 @@ impl<'a> LinkedSteps<'a> {
             let by_id: HashMap<_, _> = tree.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
             for link in &tree.links {
                 if link.source_id != link.target_id
+                    && !frozen.contains(link.source_id.as_str())
                     && let Some(target) = by_id.get(link.target_id.as_str()).filter(|n| open(n))
                 {
                     steps.entry(link.source_id.as_str()).or_insert(target);

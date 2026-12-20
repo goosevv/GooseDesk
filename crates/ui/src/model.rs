@@ -65,6 +65,30 @@ impl Workspace {
     }
 }
 impl Tree {
+    pub(crate) fn frozen_ids(&self) -> std::collections::HashSet<&str> {
+        goosedesk_core::frozen_branch_ids(self.nodes.iter().map(|node| {
+            (
+                node.id.as_str(),
+                node.parent_id.as_deref(),
+                node.status == "frozen",
+            )
+        }))
+    }
+
+    /// Only for disposable presentation copies; never store the resulting statuses.
+    pub(crate) fn mark_frozen_for_display(&mut self) {
+        let frozen = self
+            .frozen_ids()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<std::collections::HashSet<_>>();
+        for node in &mut self.nodes {
+            if node.status != "frozen" && frozen.contains(&node.id) {
+                node.status = "frozen".into();
+            }
+        }
+    }
+
     pub(crate) fn remove_link_covered_by_parent(&mut self, parent: &str, child: &str) {
         self.links
             .retain(|l| l.source_id != parent || l.target_id != child);

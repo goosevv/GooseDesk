@@ -225,6 +225,13 @@ pub fn describe(
     let list = diffs(&before, tree, 0);
     let affected_node_ids = {
         let mut marked: HashSet<String> = list.iter().map(|d| d.id.to_owned()).collect();
+        let before_frozen = before.frozen_ids();
+        let after_frozen = tree.frozen_ids();
+        marked.extend(
+            before_frozen
+                .symmetric_difference(&after_frozen)
+                .map(|id| (*id).to_owned()),
+        );
         // A moved branch repositions every descendant, not just its root.
         let moved: HashSet<_> = list
             .iter()
@@ -488,7 +495,7 @@ pub fn markdown_scope(
     tree_id: &str,
     scope_node_id: Option<&str>,
 ) -> Result<String, ModelError> {
-    markdown_document(ws, project_id, tree_id, scope_node_id, true, true)
+    markdown_document(ws, project_id, tree_id, scope_node_id, true, true, false)
 }
 
 /// File-only presentation options; AI Markdown and prompts always retain their schema.
@@ -507,6 +514,7 @@ pub fn markdown_file(
         scope_node_id,
         include_title,
         include_statuses,
+        true,
     )
 }
 
@@ -517,8 +525,11 @@ fn markdown_document(
     scope_node_id: Option<&str>,
     include_title: bool,
     include_statuses: bool,
+    file_display: bool,
 ) -> Result<String, ModelError> {
     let (project, tree) = ws.tree(project_id, tree_id)?;
+    // Read freeze state before detaching to keep inherited status in a scoped file.
+    let frozen = include_statuses.then(|| tree.frozen_ids());
     let scoped = scope_node_id
         .map(|id| tree.detached_branch(id))
         .transpose()?;
@@ -556,7 +567,20 @@ fn markdown_document(
             node.kind.as_str()
         );
         if include_statuses {
-            let _ = write!(md, "; {}", node.status.as_str());
+            let inherited = node.status != Status::Frozen
+                && frozen
+                    .as_ref()
+                    .is_some_and(|ids| ids.contains(node.id.as_str()));
+            let shown = if file_display && inherited {
+                Status::Frozen
+            } else {
+                node.status
+            };
+            let _ = write!(md, "; {}", shown.as_str());
+            // Preserve the editable status in AI Markdown and explain the display state separately.
+            if !file_display && inherited {
+                md.push_str("; effectively frozen by a parent branch");
+            }
         }
         md.push_str(")\n");
         for (label, value) in [("Notes", &node.notes), ("Next step", &node.next_step)] {
@@ -797,6 +821,29 @@ mod tests {
 
     fn patch(operations: &str) -> Patch {
         serde_json::from_str(&format!(r#"{{"project_id":"demo-launch","tree_id":"demo-launch-plan","base_revision":0,"operations":{operations}}}"#)).unwrap()
+    }
+
+    #[test]
+    fn scoped_file_keeps_freeze_but_ai_keeps_the_original_status() {
+        let ws = Workspace::demo();
+        let patch = patch(r#"[{"op":"update","id":"demo-launch-root","status":"frozen"}]"#);
+        let result = preview(ws, &patch).unwrap();
+        assert_eq!(result.affected_node_ids.len(), 4);
+        let ws = result.workspace;
+        let p = "demo-launch";
+        let t = "demo-launch-plan";
+        let child = Some("demo-landing");
+        let file = markdown_file(&ws, p, t, child, false, true).unwrap();
+        assert!(file.contains("; task; frozen)"));
+        assert!(!file.contains("demo-launch-root"));
+        assert!(
+            !markdown_file(&ws, p, t, child, false, false)
+                .unwrap()
+                .contains("frozen")
+        );
+        let ai = markdown_scope(&ws, p, t, child).unwrap();
+        assert!(ai.contains("; task; doing; effectively frozen by a parent branch)"));
+        assert!(!ai.contains("demo-launch-root"));
     }
 
     #[test]

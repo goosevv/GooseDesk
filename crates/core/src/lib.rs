@@ -144,7 +144,44 @@ fn use_id<'a>(ids: &mut HashSet<&'a str>, id: &'a str) -> Result<(), ModelError>
         .ok_or_else(|| invalid("IDs must be unique"))
 }
 
+/// Status inherited through parent edges, including every explicitly frozen root.
+/// Traverse iteratively so the deepest valid branch is safe on native and WASM.
+pub fn frozen_branch_ids<'a>(
+    nodes: impl IntoIterator<Item = (&'a str, Option<&'a str>, bool)>,
+) -> HashSet<&'a str> {
+    let mut children = HashMap::<&str, Vec<&str>>::new();
+    let mut pending = Vec::new();
+    for (id, parent, frozen) in nodes {
+        if let Some(parent) = parent {
+            children.entry(parent).or_default().push(id);
+        }
+        if frozen {
+            pending.push(id);
+        }
+    }
+
+    let mut frozen = HashSet::new();
+    while let Some(id) = pending.pop() {
+        if frozen.insert(id)
+            && let Some(descendants) = children.get(id)
+        {
+            pending.extend(descendants.iter().copied());
+        }
+    }
+    frozen
+}
+
 impl Tree {
+    pub fn frozen_ids(&self) -> HashSet<&str> {
+        frozen_branch_ids(self.nodes.iter().map(|node| {
+            (
+                node.id.as_str(),
+                node.parent_id.as_deref(),
+                node.status == Status::Frozen,
+            )
+        }))
+    }
+
     /// A structural edit can promote a supplemental edge into a parent edge.
     /// Remove only the redundant forward edge after that edit, before commit.
     pub fn prune_redundant_parent_links(&mut self) {
@@ -214,6 +251,54 @@ impl Tree {
         }
         tree.links.clear();
         Ok(tree)
+    }
+}
+
+#[cfg(test)]
+mod frozen_branch_tests {
+    use super::*;
+
+    #[test]
+    fn inheritance_preserves_explicit_states_and_stops_at_parent_boundaries() {
+        let mut ws = Workspace::demo();
+        let tree = &mut ws.projects[0].trees[0];
+        tree.nodes[0].status = Status::Frozen;
+        tree.nodes[2].status = Status::Frozen;
+        tree.links.push(CardLink {
+            id: "ordinary-link".into(),
+            source_id: "demo-landing".into(),
+            target_id: "demo-copy".into(),
+        });
+        let mut unrelated = tree.nodes[3].clone();
+        unrelated.id = "outside".into();
+        unrelated.parent_id = None;
+        tree.links.push(CardLink {
+            id: "cross-branch-link".into(),
+            source_id: "demo-landing".into(),
+            target_id: unrelated.id.clone(),
+        });
+        tree.nodes.push(unrelated);
+        assert_eq!(tree.frozen_ids().len(), 4);
+        assert!(!tree.frozen_ids().contains("outside"));
+        assert_eq!(tree.nodes[1].status, Status::Doing);
+        tree.nodes[1].parent_id = Some("outside".into());
+        assert!(!tree.frozen_ids().contains("demo-landing"));
+        tree.nodes[0].status = Status::Todo;
+        assert_eq!(tree.frozen_ids(), HashSet::from(["demo-copy"]));
+        assert_eq!(tree.nodes[1].status, Status::Doing);
+    }
+
+    #[test]
+    fn inheritance_reaches_a_very_deep_unordered_tree() {
+        let ids: Vec<_> = (0..MAX_NODES).map(|i| format!("id-{i}")).collect();
+        let nodes = ids.iter().enumerate().rev().map(|(i, id)| {
+            (
+                id.as_str(),
+                i.checked_sub(1).map(|p| ids[p].as_str()),
+                i == 0,
+            )
+        });
+        assert_eq!(frozen_branch_ids(nodes).len(), MAX_NODES);
     }
 }
 

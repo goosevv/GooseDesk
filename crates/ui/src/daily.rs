@@ -57,10 +57,11 @@ fn ranked_rows(workspace: &Workspace, limit: usize) -> (Vec<DailyRow>, usize) {
     let mut buckets: [Vec<_>; 2] = [vec![], vec![]];
     for project in &workspace.projects {
         for tree in &project.trees {
+            let frozen = tree.frozen_ids();
             let mut active = tree
                 .nodes
                 .iter()
-                .filter(|node| node.status == "doing")
+                .filter(|node| node.status == "doing" && !frozen.contains(node.id.as_str()))
                 .peekable();
             if active.peek().is_none() {
                 continue;

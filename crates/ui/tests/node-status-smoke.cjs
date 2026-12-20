@@ -35,7 +35,7 @@ const node = (id, parent_id, title, status, extra = {}) =>
 const fixture = { revision: 0, projects: [{id: "P", title: "Status fixture", trees: [{
     id: "T", title: "Test tree", nodes: [
         node("branch", null, "Status target", "doing", {notes:"local work", next_step:"Check state", comments:[{id:"note1", text:"PRIVATE_STATUS_NOTE"}]}),
-        node("child", "branch", "A child stays active", "doing"),
+        node("child", "branch", "A child retains its own status", "doing"),
         node("planned", null, "Other planned item", "todo"),
         node("finished", null, "Other completed item", "done")
     ]
@@ -145,6 +145,12 @@ let server, browser;
     await openStatus();
     await status("frozen").click();
     await card(canvas,"frozen").getByText("Заморожено",{exact:true}).waitFor();
+    const child = page.locator("#canvas-node-child");
+    await card(child,"frozen").waitFor();
+    await child.click();
+    await page.getByText("Заморожено родительской веткой",{exact:true}).waitFor();
+    assert.equal(await page.locator(".next-card-link").count(),0);
+    assert.equal(await page.locator('.connection[data-edge-target="child"]').getAttribute("data-edge-status"),"frozen");
     const light = await frozenBlue(canvas);
     await page.getByRole("button",{name:"Переключить тему",exact:true}).click();
     const dark = await frozenBlue(canvas);
@@ -155,7 +161,8 @@ let server, browser;
     for (const id of ["child","planned","finished"]) assert.deepEqual(by(frozen,id),by(original,id));
     await page.getByRole("button",{name:"В работе",exact:true}).click();
     const daily=page.getByRole("dialog",{name:"В работе",exact:true});
-    await daily.getByText("A child stays active",{exact:true}).waitFor();
+    await daily.waitFor();
+    assert.equal(await daily.getByText("A child retains its own status",{exact:true}).count(),0);
     assert.equal(await daily.getByText("Status target",{exact:true}).count(),0);
     await page.keyboard.press("Escape");
 
@@ -164,6 +171,7 @@ let server, browser;
     assert.deepEqual(await ws(),frozen);
     await page.getByRole("button",{name:"Отменить действие",exact:true}).click();
     await card(canvas,"doing").waitFor();
+    await card(child,"doing").waitFor();
     assert.equal((await ws()).revision,5);
 
     await page.getByRole("button",{name:"Список",exact:true}).click();
@@ -173,6 +181,7 @@ let server, browser;
     await openStatus();
     await status("frozen").click();
     await card(row,"frozen").waitFor();
+    await card(page.locator("#list-node-child"),"frozen").waitFor();
     await focus("list-node-branch");
     for (const [button, option, menuLabel, frozenLabel] of [
         ["Язык","UK Українська","Дії з вузлом","Заморожено"],
