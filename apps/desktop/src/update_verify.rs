@@ -7,13 +7,14 @@ use std::io::{Read, Write};
 use thiserror::Error;
 use url::Url;
 
-pub const API: &str = "https://api.github.com/repos/goosevv/GooseDesk/releases/latest";
+pub const API: &str = "https://api.github.com/repos/goosevv/GooseDesk/releases?per_page=100";
 const REPO: &str = "https://github.com/goosevv/GooseDesk/releases/download";
-const PUBLIC_KEY: &str = "4af4fdc4d67f9746931f3950495d3dda947d33d384ccce357828dcf2b8347eca";
+const PUBLIC_KEY: &str = "dbaa70f6a5e6fcdc72cd6365f33e93f0e0b88b45acee195830037678d3a936f5";
+const CHANNEL_PREFIX: &str = "windows-v2-";
 const MANIFEST: &str = "update.json";
 const SIGNATURE: &str = "update.sig";
 const MAX_MANIFEST: u64 = 4096;
-const MAX_RELEASE: u64 = 512 * 1024;
+const MAX_RELEASE: u64 = 2 * 1024 * 1024;
 pub const MAX_INSTALLER: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Error)]
@@ -93,7 +94,7 @@ impl Release {
         }
         stable_version(
             self.tag_name
-                .strip_prefix('v')
+                .strip_prefix(CHANNEL_PREFIX)
                 .ok_or(UpdateError::Manifest)?,
         )
     }
@@ -193,17 +194,46 @@ fn small_body(body: Body, max: u64) -> Result<Vec<u8>, UpdateError> {
     Ok(bytes)
 }
 
+/// The legacy clients still read /latest; this lane never changes that release.
+fn newest_for_channel(
+    releases: Vec<Release>,
+    current: &Version,
+) -> Result<Option<Release>, UpdateError> {
+    let mut best: Option<(Version, Release)> = None;
+    for release in releases {
+        if release.draft || release.prerelease || !release.tag_name.starts_with(CHANNEL_PREFIX) {
+            continue;
+        }
+        let Ok(version) = release.published_version() else {
+            continue;
+        };
+        if &version <= current {
+            continue;
+        }
+        let Some((old, _)) = best.as_ref() else {
+            best = Some((version, release));
+            continue;
+        };
+        match version.cmp(old) {
+            std::cmp::Ordering::Greater => best = Some((version, release)),
+            std::cmp::Ordering::Equal => return Err(UpdateError::Release),
+            std::cmp::Ordering::Less => {}
+        }
+    }
+    Ok(best.map(|(_, release)| release))
+}
+
 pub fn check(current_version: &str) -> Result<Option<Offer>, UpdateError> {
     let agent = agent(12);
-    let release: Release = serde_json::from_slice(&small_body(
+    let releases: Vec<Release> = serde_json::from_slice(&small_body(
         get(&agent, Url::parse(API).map_err(|_| UpdateError::Manifest)?)?,
         MAX_RELEASE,
     )?)
     .map_err(|_| UpdateError::Manifest)?;
     let current = stable_version(current_version)?;
-    if release.published_version()? <= current {
+    let Some(release) = newest_for_channel(releases, &current)? else {
         return Ok(None);
-    }
+    };
     let manifest = release.asset(MANIFEST, MAX_MANIFEST)?;
     let signature = release.asset(SIGNATURE, 64)?;
     if signature.size != 64 {
@@ -316,12 +346,12 @@ mod tests {
     fn fixture() -> (Release, SigningKey, Vec<u8>) {
         let file = installer_name(&Version::new(1, 2, 3));
         let release = Release {
-            tag_name: "v1.2.3".into(),
+            tag_name: "windows-v2-1.2.3".into(),
             draft: false,
             prerelease: false,
             assets: vec![Asset {
                 name: file.clone(),
-                browser_download_url: expected_asset(&file, "v1.2.3"),
+                browser_download_url: expected_asset(&file, "windows-v2-1.2.3"),
                 size: 3,
             }],
         };
@@ -409,6 +439,36 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn isolated_channel_skips_intermediate_versions_but_never_accepts_other_lanes() {
+        fn release(tag: &str, draft: bool, prerelease: bool) -> Release {
+            Release {
+                tag_name: tag.into(),
+                draft,
+                prerelease,
+                assets: vec![],
+            }
+        }
+        let current = Version::new(0, 6, 16);
+        let candidates = vec![
+            release("v0.6.99", false, false),
+            release("v0.6.99-macos-linux", false, false),
+            release("windows-v2-0.6.17", false, false),
+            release("windows-v2-0.6.20", false, false),
+            release("windows-v2-0.6.21", true, false),
+            release("windows-v2-0.6.22", false, true),
+            release("windows-v2-0.6.99-preview", false, false),
+        ];
+        let chosen = newest_for_channel(candidates, &current).unwrap().unwrap();
+        assert_eq!(chosen.tag_name, "windows-v2-0.6.20");
+        let none = vec![
+            release("windows-v2-0.6.15", false, false),
+            release("windows-v2-0.6.16", false, false),
+            release("v1.0.0", false, false),
+        ];
+        assert!(newest_for_channel(none, &current).unwrap().is_none());
     }
 
     #[test]
