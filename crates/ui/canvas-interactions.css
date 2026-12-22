@@ -7,6 +7,8 @@
 .canvas-map.canvas-editable .node{cursor:grab;touch-action:none;user-select:none}
 .canvas-map .node.canvas-dragging{cursor:grabbing;z-index:2;box-shadow:0 8px 24px var(--shadow)}
 .canvas-map .branch-fold,.canvas-map .zoom{z-index:3}
+/* Keep the 23 px fold glyph and map coordinates; extend only its clickable disc. */
+.canvas-map .branch-fold::before{content:"";position:absolute;inset:-2px;border-radius:inherit}
 .canvas-comment-bubble{position:absolute;display:inline-flex;align-items:center;gap:4px;min-width:33px;height:21px;padding-inline:5px;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--accent);font-size:10px;line-height:1;font-variant-numeric:tabular-nums;z-index:3}
 .canvas-comment-bubble .ico{width:12px;height:12px}
 .canvas-comment-bubble:hover,.canvas-comment-bubble[aria-expanded=true]{background:var(--selected);border-color:var(--accent)}
