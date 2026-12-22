@@ -156,7 +156,10 @@ pub(crate) fn report(a: App, result: Result<Outcome, W>) {
     match result {
         Ok(Outcome::Saved) => a.notify(W::ExportSaved),
         Ok(Outcome::Cancelled) => a.notify(W::ExportCancelled),
-        Ok(Outcome::BrowserDownload) => {}
-        Err(message) => a.error.set(a.label(message).into()),
+        Ok(Outcome::BrowserDownload) => a.notify(W::ExportDownloadStarted),
+        Err(message) => {
+            a.notice.set(None);
+            a.error.set(a.label(message).into());
+        }
     }
 }

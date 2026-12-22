@@ -611,7 +611,7 @@ pub(super) fn TransferDialog(transfer: Transfer) -> impl IntoView {
                         <p class="transfer-status" role="status">{move||a.s(W::TransferWorking)}</p>
                     </Show>
                     {move||transfer.receipt.get().map(|text|view!{
-                        <p class="transfer-status" role="status">{(text!=W::ExportCancelled).then(||view!{<Icon name="check"/>})}{move||a.s(text)}</p>
+                        <p class="transfer-status" role="status"><crate::motion_receipt::Mark key=text/>{move||a.s(text)}</p>
                     })}
                     {move||transfer.error.get().map(|(text,detail)| view!{
                         <div class="transfer-error" role="alert"><strong>{move||a.s(text)}</strong>

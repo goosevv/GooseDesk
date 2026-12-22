@@ -14,6 +14,7 @@ mod language_picker;
 mod locale;
 mod model;
 mod motion;
+mod motion_receipt;
 mod next_step;
 mod node_menu;
 mod project_actions;
@@ -277,6 +278,19 @@ impl App {
         if !self.begin() {
             return;
         }
+        // Retain only the target identity. New cards or unrelated saves must not animate.
+        let completed = select
+            .as_ref()
+            .filter(|(p, t, n)| {
+                let was_open = self.ws.with_untracked(|v| {
+                    v.as_ref()
+                        .and_then(|w| w.tree(p, t))
+                        .and_then(|tr| tr.nodes.iter().find(|x| &x.id == n))
+                        .is_some_and(|x| x.status != "done")
+                });
+                was_open && motion_receipt::is_done(&workspace, p, t, n)
+            })
+            .cloned();
         spawn_local(async move {
             match api::save(workspace).await {
                 Ok(saved) => {
@@ -301,6 +315,9 @@ impl App {
                         self.tree.set(t);
                         self.node.set(n);
                     }
+                    let completed = completed
+                        .as_ref()
+                        .is_some_and(|(p, t, n)| motion_receipt::is_done(&saved, p, t, n));
                     self.receive(saved);
                     let is_project_action = self.project_action.get_untracked().is_some();
                     let project_switched =
@@ -320,7 +337,11 @@ impl App {
                     if quick_child == Some(Dialog::QuickChild) {
                         focus_after_render(".node.selected");
                     }
-                    self.notify(W::Saved);
+                    self.notify(if completed {
+                        W::StatusCompleted
+                    } else {
+                        W::Saved
+                    });
                     if !project_switched
                         && self.ai.get_untracked()
                         && self.tab.get_untracked() != "patch"
@@ -432,6 +453,7 @@ impl App {
         if data.is_empty() {
             return;
         }
+        self.notice.set(None);
         let name = format!("GooseDesk-{}.md", self.tab.get_untracked());
         let lang = self.lang.get_untracked().code();
         spawn_local(async move {

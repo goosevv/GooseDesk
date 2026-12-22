@@ -255,6 +255,8 @@ words! {
     ExportRegionReset => "Сбросить рамку" | "Скинути рамку" | "Clear selection",
     ExportRegionDownload => "Скачать область" | "Завантажити область" | "Download selection",
     ExportPreparing => "Подготовка файла…" | "Підготовка файлу…" | "Preparing download…",
+    StatusCompleted => "Статус: Готово" | "Статус: Готово" | "Status: Done",
+    ExportDownloadStarted => "Скачивание начато" | "Завантаження розпочато" | "Download started",
     ExportSaved => "Файл сохранён" | "Файл збережено" | "File saved",
     ExportCancelled => "Сохранение отменено" | "Збереження скасовано" | "Save cancelled",
     ExportWriteFailed => "Не удалось сохранить файл" | "Не вдалося зберегти файл" | "Could not save the file",

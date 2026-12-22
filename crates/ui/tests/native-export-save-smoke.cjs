@@ -73,6 +73,8 @@ const type={'.html':'text/html','.js':'application/javascript','.wasm':'applicat
       const seen=n=>page.waitForFunction(n=>window.saves.length===n,n);
       const samples=()=>page.evaluate(()=>window.saves);
       await open('markdown');await seen(1);
+      await page.locator(".appbar-status .export-delivery-receipt").waitFor();
+      assert.match(await page.locator(".appbar-status").innerText(),/File saved/);
       const [markdown]=await samples();
       assert.equal(markdown.name,'GooseDesk - Ветка для теста.md');
       assert.equal(markdown.text,'# Sample only\n');
@@ -112,6 +114,7 @@ const type={'.html':'text/html','.js':'application/javascript','.wasm':'applicat
       await page.evaluate(()=>window.outcome='file_exists');
       await open('markdown');await seen(6);
       await page.getByRole('alert').filter({hasText:'That file already exists'}).waitFor();
+      assert.equal(await page.locator('.appbar-status .export-delivery-receipt').count(),0);
       assert.deepEqual(downloads,[],'No native save is allowed to fall back silently to the Downloads folder.');
       assert.deepEqual(errors,[]);
       await page.close();

@@ -96,3 +96,20 @@
   .motion-options input:focus-visible+span,.desk :is(.actions,.modal-actions,.motion-sample-row) > button:focus-visible { outline-color:Highlight; }
   .motion-sample path,.motion-sample rect { stroke:CanvasText; }
 }
+
+/* The operation already finished before these decorative, non-blocking receipts exist.
+   Nothing animates by default. OS reduce wins for these optional signals, even in On mode. */
+.desk .motion-receipt { width:18px;height:18px;flex:none;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round; }
+.desk .status-done-receipt { stroke:#247040;stroke-width:2.4; }
+.desk[data-theme=dark] .status-done-receipt { stroke:#83c59d; }
+.desk .receipt-tray { stroke:var(--muted); }
+@keyframes atlas-check-in { from { stroke-dashoffset:1 } to { stroke-dashoffset:0 } }
+@keyframes atlas-file-in { from { transform:translateY(-3px) } to { transform:translateY(0) } }
+@media(prefers-reduced-motion:no-preference) {
+  .desk:is([data-motion=on],[data-motion=system])[data-motion-controls=true] .status-done-receipt path {
+    stroke-dasharray:1; animation:atlas-check-in calc(var(--motion-beat) * 1.19) cubic-bezier(.215,.61,.355,1) both;
+  }
+  .desk:is([data-motion=on],[data-motion=system])[data-motion-controls=true] .receipt-arrow {
+    animation:atlas-file-in calc(var(--motion-beat) * 1.19) cubic-bezier(.215,.61,.355,1) both;
+  }
+}

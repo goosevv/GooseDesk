@@ -96,6 +96,7 @@ pub(crate) fn TreeExport(a: App) -> impl IntoView {
             return;
         };
         a.error.set(String::new());
+        a.notice.set(None);
         pending.set(true);
         let options = Options {
             title: include_title.get_untracked(),
