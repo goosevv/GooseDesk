@@ -1,0 +1,21 @@
+/* The launch cover is opt-in. A blocked script, a restored page or reduced motion
+   must never leave a static image between the user and the application. */
+#goose-launch[hidden], #goose-boot-state[hidden] { display: none !important }
+#goose-launch {
+    position: fixed; inset: 0; z-index: 20000; background: #151517;
+    cursor: default; user-select: none; touch-action: manipulation; opacity: 1;
+    transition: opacity 130ms ease-out;
+}
+#goose-launch svg#launch-stage { display: block; width: 100%; height: 100% }
+#goose-launch[data-leaving] { opacity: 0; pointer-events: none }
+#goose-boot-state {
+    position: fixed; inset: 0; display: grid; align-content: center;
+    justify-items: center; gap: 12px; padding: 24px; background: #151517;
+    color: #e8e8ed; font: 15px system-ui, sans-serif;
+}
+#goose-boot-state p { margin: 0 }
+#goose-boot-state button { font: inherit; color: inherit; background: transparent;
+    border: 1px solid #75757e; padding: 7px 14px; border-radius: 5px }
+@media (prefers-reduced-motion: reduce) {
+    #goose-launch { display: none !important; transition: none !important }
+}
