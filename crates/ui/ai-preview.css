@@ -3,11 +3,24 @@
 .preview-card { min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--card); padding: 10px; }
 .preview-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .preview-card-heading h4 { margin: 0; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
-.preview-jump.secondary { flex: none; min-height: 30px; padding: 4px 6px; font-size: 11px; }
+.preview-jump.secondary { flex: none; min-height: 30px; padding: 4px 6px; font-size: 12px; }
 .preview-field { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 7px; }
 .preview-field h5 { margin: 0; font-size: 12px; }
 .preview-field dl { display: grid; grid-template-columns: minmax(48px, auto) minmax(0, 1fr); gap: 5px 8px; margin: 6px 0 0; }
-.preview-field dt { font-size: 11px; color: var(--muted); }
-.preview-field dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; min-width: 0; color: var(--ink); }
+.preview-field dt { font-size: 12px; color: var(--muted); }
+.preview-field dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; min-width: 0; color: var(--ink); }
 .preview-field dd.preview-empty { color: var(--muted); font-style: italic; }
 .preview-field dd:last-child { border-inline-start: 2px solid var(--accent); padding-inline-start: 6px; }
+
+
+/* On a validated proposal the saved scope and differences precede both source and Apply.
+   Keep the same textarea mounted: editing cancels validation without moving keyboard focus. */
+.patch-source { min-width:0; margin-block:.6rem; }
+.patch-source > summary { display:none; }
+.patch-source.reviewed { border-block:1px solid var(--line); }
+.patch-source.reviewed > summary { display:list-item; cursor:pointer; padding:.55rem .3rem; color:var(--muted); font-weight:550; }
+.patch-source > summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.ai .scope-title { overflow-wrap:anywhere; }
+.ai .preview-field dl { grid-template-columns:minmax(3.5rem,max-content) minmax(0,1fr); }
+.ai .preview-field dd:last-child { border-inline-start-color:var(--muted); font-weight:590; }
+@media(max-width:450px) { .preview-card-heading { flex-wrap:wrap; } }

@@ -22,7 +22,7 @@ struct CardChange {
     fields: Vec<FieldChange>,
 }
 
-fn card_changes(before: &Tree, after: &Tree, affected: &[String]) -> Vec<CardChange> {
+fn card_changes(before: &Tree, after: &Tree, affected: &[String], lang: Lang) -> Vec<CardChange> {
     let old: HashMap<_, _> = before.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let allowed: HashSet<_> = affected.iter().map(String::as_str).collect();
     after
@@ -33,7 +33,7 @@ fn card_changes(before: &Tree, after: &Tree, affected: &[String]) -> Vec<CardCha
                 return None;
             }
             let prior = old.get(node.id.as_str()).copied();
-            let fields: Vec<_> = [
+            let mut fields: Vec<_> = [
                 (
                     W::Notes,
                     prior.map_or("", |n| &n.notes),
@@ -55,13 +55,50 @@ fn card_changes(before: &Tree, after: &Tree, affected: &[String]) -> Vec<CardCha
             .collect();
             // The server highlights descendants which moved with a branch; display
             // rows only for cards whose own fields/edge changed. Never read comments.
-            let changed = prior.is_some_and(|n| {
-                n.title != node.title
-                    || n.parent_id != node.parent_id
-                    || n.status != node.status
-                    || n.kind != node.kind
-            });
-            if !changed && fields.is_empty() {
+            if let Some(prior) = prior {
+                // Compare the persistent fields, not translated status text. Parent references
+                // stay scoped: do not fetch or display notes or another tree's records.
+                for (label, changed, old_value, new_value) in [
+                    (
+                        W::Title,
+                        prior.title != node.title,
+                        prior.title.as_str(),
+                        node.title.as_str(),
+                    ),
+                    (
+                        W::Status,
+                        prior.status != node.status,
+                        crate::status(lang, &prior.status),
+                        crate::status(lang, &node.status),
+                    ),
+                    (
+                        W::Kind,
+                        prior.kind != node.kind,
+                        crate::kind(lang, &prior.kind),
+                        crate::kind(lang, &node.kind),
+                    ),
+                    (
+                        W::Parent,
+                        prior.parent_id != node.parent_id,
+                        prior
+                            .parent_id
+                            .as_deref()
+                            .unwrap_or(crate::text(lang, W::Root)),
+                        node.parent_id
+                            .as_deref()
+                            .unwrap_or(crate::text(lang, W::Root)),
+                    ),
+                ] {
+                    if changed {
+                        fields.push(FieldChange {
+                            label,
+                            before: old_value.into(),
+                            after: new_value.into(),
+                        });
+                    }
+                }
+            }
+            if prior.is_some() && fields.is_empty() {
                 return None;
             }
             Some(CardChange {
@@ -146,6 +183,7 @@ pub(super) fn PreviewChanges(a: App) -> impl IntoView {
                         saved.tree(&project, &tree)?,
                         preview.workspace.tree(&project, &tree)?,
                         &preview.affected_node_ids,
+                        locale,
                     ))
                 }).unwrap_or_default();
                 Some((changes, cards))
@@ -242,7 +280,12 @@ mod tests {
             node("outside", "changed outside", ""),
             node("new", "", "start"),
         ]);
-        let cards = card_changes(&original, &edited, &["a".into(), "b".into(), "new".into()]);
+        let cards = card_changes(
+            &original,
+            &edited,
+            &["a".into(), "b".into(), "new".into()],
+            Lang::Uk,
+        );
         assert_eq!(cards.len(), 2);
         assert!(cards[0].can_jump);
         assert_eq!(cards[0].fields[0].before, "старе");
@@ -261,6 +304,27 @@ mod tests {
     }
 
     #[test]
+    fn structural_changes_have_readable_pairs_even_with_empty_notes() {
+        let a = node("a", "", "");
+        let mut edited = a.clone();
+        edited.status = "doing".into();
+        edited.kind = "milestone".into();
+        edited.parent_id = Some("b".into());
+        let before = tree(vec![a, node("b", "", "")]);
+        let after = tree(vec![edited, node("b", "", "")]);
+        for lang in [Lang::Ru, Lang::Uk, Lang::En] {
+            let cards = card_changes(&before, &after, &["a".into()], lang);
+            assert_eq!(cards.len(), 1);
+            let value = |label| cards[0].fields.iter().find(|v| v.label == label).unwrap();
+            assert_eq!(value(W::Status).before, crate::status(lang, "todo"));
+            assert_eq!(value(W::Status).after, crate::status(lang, "doing"));
+            assert_eq!(value(W::Kind).before, crate::kind(lang, "task"));
+            assert_eq!(value(W::Parent).before, crate::text(lang, W::Root));
+            assert_eq!(value(W::Parent).after, "b");
+        }
+    }
+
+    #[test]
     fn unchanged_descendants_do_not_fill_card_change_list() {
         let mut parent = node("parent", "notes", "");
         let mut child = node("child", "different notes", "");
@@ -268,9 +332,18 @@ mod tests {
         let before = tree(vec![parent.clone(), child.clone()]);
         parent.title = "Новое имя".into();
         let after = tree(vec![parent, child]);
-        let result = card_changes(&before, &after, &["child".into(), "parent".into()]);
+        let result = card_changes(
+            &before,
+            &after,
+            &["child".into(), "parent".into()],
+            Lang::Ru,
+        );
         assert_eq!(result.len(), 1);
-        assert!(result[0].can_jump && result[0].fields.is_empty());
+        assert!(result[0].can_jump);
+        assert_eq!(result[0].fields.len(), 1);
+        assert_eq!(result[0].fields[0].label, W::Title);
+        assert_eq!(result[0].fields[0].before, "parent");
+        assert_eq!(result[0].fields[0].after, "Новое имя");
         assert_eq!(
             ancestors(&after, "child"),
             Some(HashSet::from(["parent".into()]))

@@ -25,7 +25,7 @@ async function decoded(page, dl){
     for (let i=0;i<pixels.length;i+=4) {
       const [r,g,b]=[pixels[i],pixels[i+1],pixels[i+2]];
       if(r===255&&g===255&&b===255) white++;
-      if(r===46&&g===93&&b===156) blue++;
+      if(r===58&&g===104&&b===165) blue++;
     }
     return {corner:[...pixels.subarray(0,4)],white,blue};
   },[...png]);
@@ -65,7 +65,7 @@ async function decoded(page, dl){
         assert.equal(new URL(exportRequests[0]).searchParams.get('scope_node_id'),null);
         const full=await decoded(page,await get('png'));
         assert.ok(full.height>660 && full.width>1900,JSON.stringify({width:full.width,height:full.height}));
-        assert.deepEqual(full.corner,theme==='light'?[243,248,255,255]:[29,30,33,255]);
+        assert.deepEqual(full.corner,theme==='light'?[247,247,246,255]:[20,20,20,255]);
         if(theme==='light') assert.ok(full.white>1000&&full.blue>70,'descendant cards, including frozen status, must be present');
         if(lang==='en'){
           await open('region');

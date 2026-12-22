@@ -1,29 +1,30 @@
-/* Shared affordances. Color lives in actions and state, not broad dark surfaces. */
-.desk {
-  --focus:#286c58;
-  --hover-surface:#e9eee7; --hover-strong:#dfe9de;
-  --active-border:#7a9d89; --caption-close:#bc424c; --caption-close-ink:#fff;
+/* Atlas: surfaces stay neutral. Orange means action, selection or keyboard focus;
+   yellow, green and blue are reserved for their existing route states. */
+.desk[data-theme=light] {
+  --bg:#f7f7f6; --rail:#f0f0ee; --panel:#f2f2f1; --card:#fff; --map:#f7f7f6;
+  --dot:#dededd; --ink:#1a1a1a; --muted:#555; --line:#d2d2cf;
+  --accent:#b54a0d; --accent-ink:#fff; --selected:#fff1e5;
+  --root:#292929; --root-ink:#fff; --edge:#797976;
+  --warn:#705b11; --warn-bg:#f7f2d9; --danger:#a33448; --shadow:#10101026;
+  --focus:var(--accent); --hover-surface:#e9e9e7; --hover-strong:#e3e3df;
+  --active-border:#95664a; --quiet-hover:#e9e9e7; --kbd:#555;
+  --caption-close:#a33448; --caption-close-ink:#fff;
 }
 .desk[data-theme=dark] {
-  --accent:#a9c3ef; --accent-ink:#172538; --focus:#bad3fb;
-  --selected:#2c3442; --hover-surface:#2a2d35; --hover-strong:#333d4d;
-  --active-border:#738aad; --caption-close:#b74751; --caption-close-ink:#fff;
+  --bg:#141414; --rail:#171717; --panel:#1e1e1e; --card:#292929; --map:#141414;
+  --dot:#323232; --ink:#f4f4f4; --muted:#b6b6b6; --line:#3c3c3c;
+  --accent:#f28c28; --accent-ink:#171717; --selected:#352921;
+  --root:#292929; --root-ink:#f4f4f4; --edge:#797976;
+  --warn:#e4d47a; --warn-bg:#34321f; --danger:#ffabb7; --shadow:#0007;
+  --focus:var(--accent); --hover-surface:#292929; --hover-strong:#333;
+  --active-border:#c58453; --quiet-hover:#292929; --kbd:#b6b6b6;
+  --caption-close:#a33448; --caption-close-ink:#fff;
 }
-/* Frosted blue accents for the light Atlas; dark mode stays separate. */
-.desk[data-theme=light] {
-  --bg:#fff; --rail:#eef5ff; --panel:#f4f8ff; --card:#fff; --map:#f3f8ff;
-  --dot:#ccddf2; --ink:#182c46; --muted:#4b607b; --line:#c9d7ea;
-  --accent:#1e56a4; --accent-ink:#fff; --selected:#e3efff;
-  --root:#1f4f91; --root-ink:#fff; --edge:#718dae;
-  --warn:#794513; --warn-bg:#fff5e3; --danger:#9a3945; --shadow:#19355d23;
-  --focus:#2e65b8; --hover-surface:#ecf4ff; --hover-strong:#dceaff;
-  --active-border:#6f8bb0; --quiet-hover:#e5effd; --kbd:#4d6480;
-}
-.desk[data-theme=light] .node{box-shadow:0 2px 3px #19355d0d}
+.desk[data-theme=light] .node{box-shadow:0 2px 3px #1010100d}
 .desk[data-theme=light] .node.selected{box-shadow:inset 0 0 0 1px var(--accent)}
 .desk[data-theme=light] .node.canvas-dragging{box-shadow:0 8px 24px var(--shadow)}
-.desk[data-theme=light] [data-status=done]{color:#35656b}
-.desk[data-theme=light] .modal-backdrop{background:#13213aa6}
+.desk[data-theme=light] [data-status=done]{color:#287346}
+.desk[data-theme=light] .modal-backdrop{background:#141414a6}
 .desk :is(button,a,input,textarea,select,[tabindex]):focus-visible {
   outline:1.5px solid var(--focus);
   outline-offset:2px;
@@ -49,7 +50,7 @@
 .desk :is(.project-link,.language-option,.search-hit):not(:disabled):hover{background:var(--hover-surface)}
 .desk :is(.project-link.active,.language-option[aria-checked=true],.search-hit.active):not(:disabled):hover{background:var(--hover-strong)}
 .desk .project-link.active>.ico{color:var(--accent)}
-.desk .primary:not(:disabled):hover{filter:none;box-shadow:inset 0 0 0 200px #15223515}
+.desk .primary:not(:disabled):hover{filter:none;box-shadow:inset 0 0 0 200px #17171715}
 .desk[data-theme=dark] .primary:not(:disabled):hover{box-shadow:inset 0 0 0 200px #ffffff25}
 .desk .secondary:not(:disabled):hover{background:var(--hover-surface);border-color:var(--active-border)}
 .desk .list-node:not(:disabled):hover{background:var(--hover-surface);border-color:var(--active-border)}

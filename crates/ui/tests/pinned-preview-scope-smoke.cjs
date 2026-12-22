@@ -123,7 +123,7 @@ let browser;
     await banner.waitFor();
     await branchB.click();
     assert.equal(await locked.inputValue(),'whole');
-    assert.equal(await title.count(),0);
+    assert.equal(await title.textContent(),'Fixture tree','whole scope names the saved tree, not the selected card');
     assert.equal(actions.at(-1)[1].scope_node_id,undefined);
     await button(cancel,banner).click();
     await banner.waitFor({state:'hidden'});

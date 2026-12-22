@@ -211,6 +211,7 @@ words! {
     Notes => "Заметки" | "Нотатки" | "Notes",
     PreviewCards => "Изменения по карточкам" | "Зміни в картках" | "Card changes",
     PreviewJump => "К карточке" | "До картки" | "Go to card",
+    PatchSource => "Исходный JSON" | "Початковий JSON" | "Source JSON",
     PreviewBefore => "Было" | "Було" | "Before",
     PreviewAfter => "Стало" | "Стало" | "After",
     PreviewEmpty => "Пусто" | "Порожньо" | "Empty",

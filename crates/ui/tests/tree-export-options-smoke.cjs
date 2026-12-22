@@ -127,7 +127,7 @@ let browser;
     assert.equal(exportUrls.at(-1).searchParams.get('format'),'markdown');
     const defaultPng=await get('png');
     const standard=await decode(defaultPng.bytes);
-    assert.deepEqual(standard.corner,appTheme==='dark'?[29,30,33,255]:[243,248,255,255]);
+    assert.deepEqual(standard.corner,appTheme==='dark'?[20,20,20,255]:[247,247,246,255]);
 
     await open();
     await title.uncheck();
@@ -137,7 +137,7 @@ let browser;
     assert.equal(minimal.name,'GooseDesk.png');
     const full=await decode(minimal.bytes);
     assert.deepEqual(full.size,standard.size,'options do not affect geometry');
-    assert.deepEqual(full.corner,appTheme==='dark'?[243,248,255,255]:[29,30,33,255]);
+    assert.deepEqual(full.corner,appTheme==='dark'?[247,247,246,255]:[20,20,20,255]);
     assert.equal(await page.locator('.desk').getAttribute('data-theme'),appTheme,'PNG theme does not change app theme');
 
     await page.reload();

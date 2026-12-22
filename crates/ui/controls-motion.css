@@ -7,12 +7,11 @@
   --motion-beat:140ms; --motion-route-beat:1.8s;
   --motion-controls-duration:calc(var(--motion-beat) * var(--motion-enabled) * var(--motion-button-flag));
   --motion-panels-duration:calc(var(--motion-beat) * var(--motion-enabled) * var(--motion-panel-flag));
-  --control-ink:#fff; --control-accent:#21589c; --control-hover:#184d90; --control-press:#143f75;
-  --control-neutral:#fff; --control-line:#879db6; --control-quiet:#ebf3fd; --control-quiet-press:#d6e6f9;
+  --control-ink:var(--accent-ink); --control-accent:var(--accent); --control-hover:#963d0a; --control-press:#803209;
+  --control-neutral:var(--card); --control-line:#797976; --control-quiet:var(--hover-surface); --control-quiet-press:var(--hover-strong);
 }
 .desk[data-theme=dark] {
-  --control-ink:#152236; --control-accent:#b8d1f2; --control-hover:#d0e2fa; --control-press:#9ab9e0;
-  --control-neutral:#272b32; --control-line:#657080; --control-quiet:#303742; --control-quiet-press:#3d4756;
+  --control-hover:#ffa24b; --control-press:#df791a; --control-line:#757575;
 }
 @media (prefers-reduced-motion:no-preference) {
   .desk[data-motion=system] { --motion-enabled:1; --motion-edge-key:goosedesk-moving-edge; --motion-panel-key:atlas-surface-in; --motion-sample-button:atlas-feedback-sample; }

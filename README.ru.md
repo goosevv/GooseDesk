@@ -4,16 +4,16 @@
 
 <p align="center"><strong>Видно весь проект и понятно, за что взяться дальше.</strong><br>Разложите цели, идеи и задачи на карте. Передайте ИИ одну ветку или оставьте весь план у себя на устройстве.</p>
 
-<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.16">Скачать для Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.15-macos-linux">macOS и Linux</a> · <a href="#установка">Установка</a> · <a href="#работа-с-ии">Работа с ИИ</a> · <a href="#сборка-из-исходников">Сборка из исходников</a></p>
+<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.17">Скачать для Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.15-macos-linux">macOS и Linux</a> · <a href="#установка">Установка</a> · <a href="#работа-с-ии">Работа с ИИ</a> · <a href="#сборка-из-исходников">Сборка из исходников</a></p>
 
 <p align="center"><a href="docs/media/goosedesk-demo-ru.mp4"><img src="docs/media/goosedesk-demo-ru.webp" alt="Включить 25-секундное демо на русском: план запуска на тёмной карте GooseDesk." width="960"></a><br><a href="docs/media/goosedesk-demo-ru.mp4">Смотреть на русском · 25 секунд · MP4 без звука</a></p>
 
 
 ## Установка
 
-1. Скачайте установщик `GooseDesk-Setup-<версия>-windows-x64.exe` из раздела **Assets** на [странице последнего релиза](https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.16).
+1. Скачайте установщик `GooseDesk-Setup-<версия>-windows-x64.exe` из раздела **Assets** на [странице последнего релиза](https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.17).
 2. Запустите установщик и откройте **GooseDesk** из меню «Пуск». Можно оставить предложенную папку или выбрать новую либо пустую папку `GooseDesk` на локальном диске. Приложение работает в своём окне и использует [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
-3. Откройте демонстрационный проект или начните с пустой карты. По умолчанию интерфейс на русском; также доступны украинский и английский. Светлая тема бело-голубая, тёмная графитовая.
+3. Откройте демонстрационный проект или начните с пустой карты. По умолчанию интерфейс на русском; также доступны украинский и английский. В Windows 0.6.17 обе темы используют нейтральные поверхности, оранжевый выделяет действия, выбор и фокус клавиатуры. У статусов свои цвета и рисунки линий.
 
 **О версиях:** открытие задач в Claude Code, экспорт PNG и создание карточки правым кликом по пустой карте доступны с **0.6.9**.
 

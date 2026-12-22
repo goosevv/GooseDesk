@@ -459,9 +459,9 @@ fn render(tree: &Tree, options: Options, lang: Lang) -> std::result::Result<Html
     let (pw, ph, s) = resolution(w, h).ok_or(W::ExportTooLarge)?;
     let (bitmap, ctx) = bitmap(pw, ph).map_err(|_| W::ExportFailed)?;
     let (bg, card, ink, muted, line) = if dark {
-        ("#1d1e21", "#292a2e", "#eff0f3", "#b8bac1", "#6a6d76")
+        ("#141414", "#292929", "#f4f4f4", "#b6b6b6", "#797976")
     } else {
-        ("#f3f8ff", "#fff", "#182c46", "#4b607b", "#758ca8")
+        ("#f7f7f6", "#fff", "#1a1a1a", "#555", "#797976")
     };
     let draw = || -> Result<()> {
         ctx.scale(s, s)?;
@@ -533,23 +533,17 @@ fn render(tree: &Tree, options: Options, lang: Lang) -> std::result::Result<Html
             ctx.set_font("600 15px system-ui, sans-serif");
             fit_text(&ctx, &p.node.title, x + 12., y + 21., w - 24., 2, 17.)?;
             if statuses {
-                let color = match (dark, p.node.status.as_str()) {
-                    (true, "doing") => "#75d493",
-                    (false, "doing") => "#32894f",
-                    (true, "frozen") => "#a6c7ff",
-                    (false, "frozen") => "#2e5d9c",
-                    (true, "done") => "#a1c8c9",
-                    (false, "done") => "#407876",
-                    (true, _) => "#e7ba54",
-                    (false, _) => "#a57310",
-                };
-                ctx.set_fill_style_str(color);
-                ctx.begin_path();
-                ctx.arc(x + 16., y + 56., 3.5, 0., std::f64::consts::TAU)?;
-                ctx.fill();
+                // Use the same zero-motion legend as the card and its incoming route.
+                ctx.set_fill_style_str(edge_color(dark, &p.node.status));
+                if matches!(p.node.status.as_str(), "doing" | "todo") {
+                    ctx.fill_rect(x + 12., y + 55., 5., 2.);
+                    ctx.fill_rect(x + 20., y + 55., 5., 2.);
+                } else {
+                    ctx.fill_rect(x + 12., y + 55., 13., 2.);
+                }
                 ctx.set_fill_style_str(muted);
                 ctx.set_font("12px system-ui, sans-serif");
-                ctx.fill_text(status(lang, &p.node.status), x + 26., y + 60.)?;
+                ctx.fill_text(status(lang, &p.node.status), x + 31., y + 60.)?;
             }
         }
         if positions.is_empty() {
@@ -564,6 +558,17 @@ fn render(tree: &Tree, options: Options, lang: Lang) -> std::result::Result<Html
     Ok(bitmap)
 }
 
+fn edge_color(dark: bool, status: &str) -> &'static str {
+    match (dark, status) {
+        (false, "todo") => "#896900",
+        (true, "todo") => "#e7ba54",
+        (false, "frozen") => "#3a68a5",
+        (true, "frozen") => "#8db8f6",
+        (false, _) => "#287346",
+        (true, _) => "#75d493",
+    }
+}
+
 /// Raster equivalents of the map's status colors and dash patterns. There is
 /// no animation in a PNG; only the current tree's local endpoints are drawn.
 fn draw_edge(
@@ -574,15 +579,9 @@ fn draw_edge(
     neutral: &str,
     arrow_color: Option<&str>,
 ) -> Result<()> {
-    let stroke = match (dark, status) {
-        (_, None) => neutral,
-        (false, Some("todo")) => "#896900",
-        (true, Some("todo")) => "#e7ba54",
-        (false, Some("frozen")) => "#3a68a5",
-        (true, Some("frozen")) => "#8db8f6",
-        (false, _) => "#287346",
-        (true, _) => "#75d493",
-    };
+    let stroke = status
+        .map(|state| edge_color(dark, state))
+        .unwrap_or(neutral);
     let dash: &[f64] = match status {
         Some("todo" | "doing") => &[4., 6.],
         _ => &[],

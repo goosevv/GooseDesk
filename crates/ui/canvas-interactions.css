@@ -10,12 +10,22 @@
 .canvas-comment-bubble{position:absolute;display:inline-flex;align-items:center;gap:4px;min-width:33px;height:21px;padding-inline:5px;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--accent);font-size:10px;line-height:1;font-variant-numeric:tabular-nums;z-index:3}
 .canvas-comment-bubble .ico{width:12px;height:12px}
 .canvas-comment-bubble:hover,.canvas-comment-bubble[aria-expanded=true]{background:var(--selected);border-color:var(--accent)}
-.desk [data-status=doing]::before{background:#32894f;box-shadow:0 0 5px 1px #32894f70}
-.desk [data-status=todo]::before{background:#b27d16;box-shadow:0 0 4px 1px #b27d164f}
-.desk [data-status=done]::before{background:#537787;box-shadow:none}
-.desk[data-theme=dark] [data-status=doing]::before{background:#75d493;box-shadow:0 0 5px 1px #75d49380}
-.desk[data-theme=dark] [data-status=todo]::before{background:#e7ba54;box-shadow:0 0 4px 1px #e7ba5460}
-.desk[data-theme=dark] [data-status=done]::before{background:#84a8b6}
+/* The swatch is a static legend for the incoming route, not another animation.
+   Keep the localized status text, and never use the brand selection color as a status. */
+.desk { --connection-planned:#896900; --connection-green:#287346; --connection-frozen:#3a68a5; }
+.desk[data-theme=dark] { --connection-planned:#e7ba54; --connection-green:#75d493; --connection-frozen:#8db8f6; }
+.desk small[data-status] { --status-swatch:var(--connection-green); }
+.desk small[data-status=todo] { --status-swatch:var(--connection-planned); }
+.desk small[data-status=frozen] { --status-swatch:var(--connection-frozen); }
+.desk small[data-status]::before {
+  content:""; display:inline-block; flex:none; inline-size:16px; block-size:0; border:0;
+  border-block-start:2px solid var(--status-swatch); border-radius:0; background:none; box-shadow:none;
+}
+.desk small:is([data-status=todo],[data-status=doing])::before { border-block-start-style:dashed; }
+@media(forced-colors:active) {
+  .desk small[data-status]::before { border-block-start-color:CanvasText; }
+}
+
 .canvas-menu-layer{position:fixed;inset:0;z-index:5}
 .canvas-menu{position:fixed;top:var(--node-menu-top,4px);display:grid;gap:3px;width:min(252px,calc(100vw - 8px));max-height:calc(100dvh - var(--node-menu-top,4px) - 4px);overflow:auto;padding:5px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 25px var(--shadow)}
 .canvas-menu button{display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 8px;text-align:left;font-size:13px;border-radius:5px}
@@ -65,8 +75,6 @@
 .parent-link-preview.valid{stroke-width:2.3;opacity:1}
 
 /* The destination card determines both edge styles. The arrow identifies a supplementary link. */
-.canvas-map{--connection-planned:#896900;--connection-green:#287346;--connection-frozen:#3a68a5}
-.desk[data-theme=dark] .canvas-map{--connection-planned:#e7ba54;--connection-green:#75d493;--connection-frozen:#8db8f6}
 .canvas-map .connections .connection{animation:none;vector-effect:non-scaling-stroke}
 .canvas-map .connection[data-edge-status=todo]{stroke:var(--connection-planned);stroke-dasharray:4 6}
 .canvas-map .connection:is([data-edge-status=doing],[data-edge-status=done]){stroke:var(--connection-green)}

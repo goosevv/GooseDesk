@@ -4,16 +4,16 @@
 
 <p align="center"><strong>Весь проєкт перед очима, наступний крок під рукою.</strong><br>Розкладіть цілі, ідеї та завдання на карті. Передайте ШІ одну гілку або залиште весь план на своєму пристрої.</p>
 
-<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.16">Завантажити для Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.15-macos-linux">macOS і Linux</a> · <a href="#встановлення">Встановлення</a> · <a href="#робота-з-ші">Робота з ШІ</a> · <a href="#збирання-з-вихідного-коду">Збирання з вихідного коду</a></p>
+<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.17">Завантажити для Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.15-macos-linux">macOS і Linux</a> · <a href="#встановлення">Встановлення</a> · <a href="#робота-з-ші">Робота з ШІ</a> · <a href="#збирання-з-вихідного-коду">Збирання з вихідного коду</a></p>
 
 <p align="center"><a href="docs/media/goosedesk-demo-uk.mp4"><img src="docs/media/goosedesk-demo-uk.webp" alt="Увімкнути 25-секундне демо українською: план запуску на темній карті GooseDesk." width="960"></a><br><a href="docs/media/goosedesk-demo-uk.mp4">Дивитися українською · 25 секунд · MP4 без звуку</a></p>
 
 
 ## Встановлення
 
-1. Завантажте інсталятор `GooseDesk-Setup-<версія>-windows-x64.exe` з розділу **Assets** на [сторінці останнього випуску](https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.16).
+1. Завантажте інсталятор `GooseDesk-Setup-<версія>-windows-x64.exe` з розділу **Assets** на [сторінці останнього випуску](https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.17).
 2. Запустіть інсталятор і відкрийте **GooseDesk** з меню «Пуск». Залиште запропоновану папку або виберіть нову чи порожню папку `GooseDesk` на локальному диску. Застосунок працює в окремому вікні та використовує [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
-3. Відкрийте демонстраційний проєкт або почніть із порожньої карти. Спочатку інтерфейс російською, у меню мов можна вибрати українську чи англійську. Світла тема біло-блакитна, темна графітова.
+3. Відкрийте демонстраційний проєкт або почніть із порожньої карти. Спочатку інтерфейс російською, у меню мов можна вибрати українську чи англійську. У Windows 0.6.17 обидві теми мають нейтральні поверхні; помаранчевий позначає дії, вибір і фокус клавіатури. Статуси мають власні кольори й рисунки ліній.
 
 **Про версії:** відкриття завдань у Claude Code, експорт PNG і створення картки клацанням правою кнопкою на порожній карті доступні з **0.6.9**.
 

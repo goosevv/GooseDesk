@@ -536,6 +536,7 @@ impl App {
                         self.preview.set(Some(p));
                         self.zoom.set(0);
                         self.list.set(false);
+                        focus_after_render("#ai-scope-title");
                     }
                     Err(e) => self.fail(e, W::Failed),
                 }
@@ -826,7 +827,11 @@ fn ProjectView(a: App, project: Project) -> impl IntoView {
         </div>
         <Show when=move||a.preview.get().is_some()>
             <div class="preview-banner" role="status"><Icon name="history"/><span><strong>{move||a.s(if a.checkpoint.get().is_some(){W::ReviewCheckpoint}else{W::Review})}</strong>" · "{move||a.s(W::NotSaved)}</span>
-                <button class="secondary" disabled=move||a.busy.get() on:click=move|_|a.clear_preview()>{move||a.s(W::Cancel)}</button></div>
+                <button class="secondary" disabled=move||a.busy.get() on:click=move|_|{
+                    let patch_review = a.checkpoint.get_untracked().is_none();
+                    a.clear_preview();
+                    if patch_review { focus_after_render("#patch-preview-trigger"); }
+                }>{move||a.s(W::Cancel)}</button></div>
         </Show>
         <div class="content" class:has-ai=move||a.ai.get()>
             <div class="workspace">
@@ -933,15 +938,19 @@ fn AiDrawer(a: App) -> impl IntoView {
                 view!{<workspace_nav::CheckpointList a/>}.into_any()
             } else if a.tab.get()=="patch" {
                 view!{
-                    <label class="field quiet">{move||a.s(W::Paste)}
-                        <textarea class="patch-input" spellcheck="false" prop:value=move||a.patch.get()
-                            maxlength="192000" disabled=move||a.busy.get() on:input=move|e|{a.clear_preview();a.patch.set(event_target_value(&e));}></textarea>
-                    </label>
+                    <ai_preview::PreviewChanges a/>
+                    <details class="patch-source" class:reviewed=move||a.preview.with(Option::is_some)
+                        prop:open=move||a.preview.with(Option::is_none)>
+                        <summary>{move||a.s(W::PatchSource)}</summary>
+                        <label class="field quiet">{move||a.s(W::Paste)}
+                            <textarea class="patch-input" spellcheck="false" prop:value=move||a.patch.get()
+                                maxlength="192000" disabled=move||a.busy.get() on:input=move|e|{a.clear_preview();a.patch.set(event_target_value(&e));}></textarea>
+                        </label>
+                    </details>
                     <div class="ai-buttons">
-                        <button class="secondary" disabled=move||a.busy.get()||a.patch.with(|s|s.trim().is_empty()) on:click=move|_|a.review(false)>{move||a.s(W::Preview)}</button>
+                        <button id="patch-preview-trigger" class="secondary" disabled=move||a.busy.get()||a.patch.with(|s|s.trim().is_empty()) on:click=move|_|a.review(false)>{move||a.s(W::Preview)}</button>
                         <button class="primary" disabled=move||a.busy.get()||a.preview.get().is_none() on:click=move|_|a.review(true)>{move||a.s(W::Apply)}</button>
                     </div>
-                    <ai_preview::PreviewChanges a/>
                 }.into_any()
             } else {
                 view!{

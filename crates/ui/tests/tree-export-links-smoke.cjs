@@ -99,7 +99,7 @@ let browser;
     const png=readFileSync(await output.path());
     return {png,size:[png.readUInt32BE(16),png.readUInt32BE(20)]};
   };
-  const blue=[58,104,165], yellow=[137,105,0], green=[40,115,70], inkMuted=[75,96,123];
+  const blue=[58,104,165], yellow=[137,105,0], green=[40,115,70], inkMuted=[85,85,85];
   await page.goto(url);
   await page.locator('#canvas-node-to').waitFor();
   const visible=page.locator('.supplementary-connection[data-edge-target="to"]');

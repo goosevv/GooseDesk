@@ -4,16 +4,16 @@
 
 <p align="center"><strong>See the whole project. Know what to do next.</strong><br>Arrange goals, ideas and tasks on a desktop map. Share a branch with AI or keep the entire plan on your device.</p>
 
-<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.16">Download for Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.15-macos-linux">macOS and Linux</a> · <a href="#install">Install</a> · <a href="#work-with-ai">Work with AI</a> · <a href="#build-from-source">Build from source</a></p>
+<p align="center"><strong><a href="https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.17">Download for Windows x64</a></strong> · <a href="https://github.com/goosevv/GooseDesk/releases/tag/v0.6.15-macos-linux">macOS and Linux</a> · <a href="#install">Install</a> · <a href="#work-with-ai">Work with AI</a> · <a href="#build-from-source">Build from source</a></p>
 
 <p align="center"><a href="docs/media/goosedesk-demo-en.mp4"><img src="docs/media/goosedesk-demo-en.webp" alt="Play the 25-second English demo. GooseDesk shows a launch plan on a dark project map." width="960"></a><br><a href="docs/media/goosedesk-demo-en.mp4">Watch in English · 25 sec · MP4, no sound</a></p>
 
 
 ## Install
 
-1. Download the Windows installer (`GooseDesk-Setup-<version>-windows-x64.exe`) from **Assets** on the [latest release](https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.16).
+1. Download the Windows installer (`GooseDesk-Setup-<version>-windows-x64.exe`) from **Assets** on the [latest release](https://github.com/goosevv/GooseDesk/releases/tag/windows-v2-0.6.17).
 2. Run it and open **GooseDesk** from the Start menu. Keep the default install location or choose a new or empty folder named `GooseDesk` on a local drive. The app opens in its own window and uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
-3. Explore a sample project or start from an empty map. Use the language picker to switch from Russian to English or Ukrainian. Choose a bright, pale-blue light theme or a charcoal dark theme.
+3. Explore a sample project or start from an empty map. Use the language picker to switch from Russian to English or Ukrainian. Windows 0.6.17 uses neutral light and dark surfaces with orange for actions, selection and keyboard focus. Status colors and line patterns are separate.
 
 **Version note:** Claude Code handoff, PNG export and right-clicking empty map space to add a card require **0.6.9 or later**.
 

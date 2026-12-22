@@ -338,7 +338,7 @@ pub fn ScopeSelector(a: App) -> impl IntoView {
     let scoped = move || a.displayed_patch_scope().is_some();
     view! { <label class="field scope-field">{label}
         <select aria-label=label prop:value=move||if scoped(){"branch"}else{"whole"}
-            aria-describedby=move||scoped().then_some("ai-scope-title")
+            aria-describedby=move||(scoped() || previewing()).then_some("ai-scope-title")
             disabled=move||a.busy.get()||previewing()
             on:change=move|e|a.set_scope(event_target_value(&e)=="branch")>
             <option value="whole">{move||a.s(W::Whole)}</option>
@@ -346,9 +346,17 @@ pub fn ScopeSelector(a: App) -> impl IntoView {
                 {move||a.s(if previewing(){W::PreviewBranch}else{W::Branch})}
             </option>
         </select>
-        {move|| a.displayed_patch_scope().map(|id|view!{
-            <small class="quiet scope-title" id="ai-scope-title">{a.scope_title(&id)}</small>
-        })}
+        {move|| {
+            // A whole-tree preview deserves the same explicit, saved identity as a branch.
+            // Retain the existing branch lock even when the user inspects another card.
+            let title = if let Some(id) = a.displayed_patch_scope() {
+                Some(a.scope_title(&id))
+            } else if previewing() {
+                let (project,tree) = (a.project.get(),a.tree.get());
+                a.ws.with(|ws| ws.as_ref()?.tree(&project,&tree).map(|t| t.title.clone()))
+            } else { None };
+            title.map(|name| view!{<small class="quiet scope-title" id="ai-scope-title" tabindex="-1">{name}</small>})
+        }}
     </label> }
 }
 #[component]
